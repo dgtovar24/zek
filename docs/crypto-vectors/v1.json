@@ -1,0 +1,72 @@
+{
+  "comment": "Generado con: go test ./internal/crypto -update. Bytes en hexadecimal.",
+  "password": [
+    {
+      "password": "correcto caballo batería grapa",
+      "salt": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "kdf": {
+        "memory_kib": 65536,
+        "iterations": 3,
+        "parallelism": 1
+      },
+      "master_key": "d73eedf2c66a89d913188710093d6521755950c58d533ba3f63030ff6b8d3a41",
+      "auth_secret": "75bc514c421205677a5de34a83815a851415b5316a8e08428c7b155ff71495ed"
+    },
+    {
+      "password": "ﬁ Ångström １２３ 🔐",
+      "salt": "ffeeddccbbaa99887766554433221100ffeeddccbbaa99887766554433221100",
+      "kdf": {
+        "memory_kib": 65536,
+        "iterations": 4,
+        "parallelism": 1
+      },
+      "master_key": "ce1abec143f28adb72329b21e42398c0534b8c16a51d007380a98f71ee743fbd",
+      "auth_secret": "525cdc6dcd444c58294df142441b9601850b41e98cdf97bba591b49d4c95d54a"
+    }
+  ],
+  "identity": {
+    "username": "ana@acme",
+    "private": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f40",
+    "enc_public": "07a37cbc142093c8b755dc1b10e86cb426374ad16aa853ed0bdfc0b2b86d1c7c",
+    "sign_public": "e7f162a10bec559afea195e4dce84b69568d5d2cb0963eb446c0685e2b17f2f0",
+    "identity_signature": "d5ca2aea17b6e2865af3f1c1c010fe1574ebe75af5437c8e41b8a5b76866aca56d1a15a8ca1ecc6e5e952d3982cba56f18e9a5866d423205da4733738aa6d805",
+    "fingerprint": "62985 45946 75205 38271 79778 82421",
+    "master_key": "6465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f80818283",
+    "nonce": "c8c9cacbcccdcecfd0d1d2d3",
+    "wrapped_keys": "c8c9cacbcccdcecfd0d1d2d36d4099815a50627aacb35daa08f02d7a915a37b6bca579809e02e20e715cb5efa20208be93dba6c202696cc529477d12ec957b1b26449e2bf6ab36356ec5f6db34f8db50227e5517fe88cbb7f0be35db",
+    "recovery_key": "3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b",
+    "recovery_formatted": "ZEK-RK-HQ6T-4P2A-IFBE-GRCF-IZDU-QSKK-JNGE-2TSP-KBIV-EU2U-KVLF-OWCZ-LJNQ-33IX",
+    "recovery_keys": "c8c9cacbcccdcecfd0d1d2d3152ad7197f4e7059256dea37f5d7c6e7c889cfb78993764f7060c2a177bae31f78944b32dda3dda5fd5b3d850293d19aefcb078b013cdcaced9ae0b5c371cf08ef404f8a6637214212a8af17e172dfcf"
+  },
+  "env_wrap": {
+    "org_id": "01941f29-7c00-7000-8000-000000000001",
+    "project_id": "01941f29-7c00-7000-8000-000000000002",
+    "environment_id": "01941f29-7c00-7000-8000-000000000003",
+    "user_id": "01941f29-7c00-7000-8000-000000000004",
+    "key_version": 7,
+    "environment_key": "969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5",
+    "ephemeral_private": "2122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f40",
+    "nonce": "0a0b0c0d0e0f101112131415",
+    "ephemeral_key": "5869aff450549732cbaaed5e5df9b30a6da31cb0e5742bad5ad4a1a768f1a67b",
+    "ciphertext": "0a0b0c0d0e0f10111213141563d80e0ed5ea5fb2f64d9ef552385ad0a5a6758608885a7a12c79daaffcc0370f935b4e48033b9a29cb3f09f5d012505",
+    "signature": "5d29eb72f8c0a3f4395c80a1886b81c3ef8666f11b3be14fb36a3b87ee6ead9695638e1a9dce1b159c239600b8fc4c5f323e00da99795c393c41217c66a0a90f"
+  },
+  "secret": {
+    "id": "01941f29-7c00-7000-8000-000000000005",
+    "version": 3,
+    "nonce": "4d4e4f505152535455565758",
+    "plaintext": "{\"key\":\"DATABASE_URL\",\"value\":\"postgres://u:p@h/db?x=1\u0026y=\u003cñ\u003e\\nlínea 2\",\"tags\":[\"Database\"],\"comment\":\"\"}",
+    "ciphertext": "4d4e4f505152535455565758d1b02576ff0809407ca39f086d42923e75ed6bcf42f2390d6c434e9383b93788b69b3d9798fe18ec2ed26af8a4f3540a25c070a3ddda6d94fd04cac252c4c7bf4c5be89a910543077fb1cdad4f841e9239777cc4bd699bd1b445b068f740e87c6e14b7d18d348061cd5b6f72a458d19bf6b3c829345f4f63a0e1"
+  },
+  "service_token": {
+    "token": "zek_st_0123456789abcdef0123456789abcdef.c2VjcmV0by1kZS1wcnVlYmEtc2VjcmV0by1kZS1wcnU.QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8",
+    "bearer": "zek_st_0123456789abcdef0123456789abcdef.c2VjcmV0by1kZS1wcnVlYmEtc2VjcmV0by1kZS1wcnU",
+    "nonce": "58595a5b5c5d5e5f60616263",
+    "wrapped_key": "58595a5b5c5d5e5f60616263f5c801c23f1bb1c1641abc508e6c5db06f9cf4bc83abfb744bca42b1ca45631cf118a81402b1b31b7e1bcc77523c5665"
+  },
+  "pin": {
+    "subject_id": "01941f29-7c00-7000-8000-000000000006",
+    "verified": true,
+    "signature": "e3e00575369609c57d3432df58ea58b68551d2175e630268bb2c7c6741bc85e49ce7dcf192c2ff5ab3b9423828d06b4730857c42a56ac43cd062ab81f2d0ec0d"
+  }
+}
