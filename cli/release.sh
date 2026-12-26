@@ -18,7 +18,8 @@ for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; d
   mkdir -p "$dir"
   CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -buildvcs=false \
     -ldflags="-s -w -buildid= -X main.version=$version" -o "$dir/$name" ./cmd/zek
-  tar --sort=name --owner=0 --group=0 --numeric-owner --mode=0755 --mtime="@$date" -c -C "$dir" "$name" |
+  install -m 0644 ../LICENSE "$dir/LICENSE"
+  tar --sort=name --owner=0 --group=0 --numeric-owner --mode=u=rwX,go=rX --mtime="@$date" -c -C "$dir" "$name" LICENSE |
     gzip -n9 > "$out/zek_${os}_$arch.tar.gz"
 done
 

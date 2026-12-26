@@ -90,3 +90,7 @@ docs/       especificaciones, decisiones y vectores criptográficos
 ```
 
 Si encuentras un fallo de seguridad, no abras una incidencia pública: sigue [SECURITY.md](SECURITY.md).
+
+## Licencia
+
+[MIT](LICENSE). Puedes usar, modificar y distribuir Zek, también en productos comerciales, si conservas el aviso de la licencia.
