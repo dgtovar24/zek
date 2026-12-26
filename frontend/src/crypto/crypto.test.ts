@@ -127,7 +127,7 @@ it('quórum: con el umbral se recupera, con menos no', async () => {
   const org = uuid();
   const [rec, req] = [uuid(), uuid()];
   const people = await Promise.all([person(), person(), person()]);
-  const [ana, bob, cat] = people as [Awaited<ReturnType<typeof person>>, Awaited<ReturnType<typeof person>>, Awaited<ReturnType<typeof person>>];
+  const [ana, bob, cat] = people;
   const q = await createQuorum(ana.identity, org, rec, 2, people.map((p) => ({ id: p.id, enc: p.identity.public.enc })));
   expect(await verifyQuorum(ana.identity.public, org, rec, q.publicKey, 2, q.signature)).toBe(true);
   expect(await verifyQuorum(ana.identity.public, org, rec, random(32), 2, q.signature)).toBe(false);

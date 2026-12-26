@@ -3,7 +3,8 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   plugins: [react()],
-  build: { target: 'es2023', assetsInlineLimit: 0, sourcemap: false, chunkSizeWarningLimit: 700 },
+  // Los navegadores que ya traen X25519 en Web Crypto.
+  build: { target: ['chrome133', 'edge133', 'firefox130', 'safari17.5'], assetsInlineLimit: 0, sourcemap: false, chunkSizeWarningLimit: 700 },
   worker: { format: 'es' },
   server: {
     port: 5173,
