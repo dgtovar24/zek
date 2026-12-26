@@ -1,0 +1,11 @@
+{
+  "name": "zek-landing",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test"
+  }
+}

@@ -1,0 +1,115 @@
+/*
+ * ÚNICO sitio donde vive el aspecto de Zek.
+ *
+ * Para cambiarlo: abre docs/design/zek-design-system.html, ajusta el panel
+ * «Personalizar», pulsa «Exportar tokens» y pega el resultado sustituyendo el
+ * primer bloque :root. El tema de MUI (theme.ts) solo lee estas variables.
+ */
+:root {
+  --md-sys-color-primary: light-dark(#00696f, #80d4db);
+  --md-sys-color-on-primary: light-dark(#ffffff, #00363a);
+  --md-sys-color-primary-container: light-dark(#9df0f7, #004f54);
+  --md-sys-color-on-primary-container: light-dark(#004f54, #9df0f7);
+  --md-sys-color-secondary: light-dark(#4a6365, #b1cbce);
+  --md-sys-color-on-secondary: light-dark(#ffffff, #1b3436);
+  --md-sys-color-secondary-container: light-dark(#cce8ea, #324b4d);
+  --md-sys-color-on-secondary-container: light-dark(#324b4d, #cce8ea);
+  --md-sys-color-tertiary: light-dark(#4f5f7d, #b7c7ea);
+  --md-sys-color-on-tertiary: light-dark(#ffffff, #20304c);
+  --md-sys-color-tertiary-container: light-dark(#d6e3ff, #374764);
+  --md-sys-color-on-tertiary-container: light-dark(#374764, #d6e3ff);
+  --md-sys-color-error: light-dark(#ba1a1a, #ffb4ab);
+  --md-sys-color-on-error: light-dark(#ffffff, #690005);
+  --md-sys-color-error-container: light-dark(#ffdad6, #93000a);
+  --md-sys-color-on-error-container: light-dark(#93000a, #ffdad6);
+  --md-sys-color-surface: light-dark(#f4fafb, #0e1415);
+  --md-sys-color-surface-dim: light-dark(#d5dbdb, #0e1415);
+  --md-sys-color-surface-bright: light-dark(#f4fafb, #343a3b);
+  --md-sys-color-surface-container-lowest: light-dark(#ffffff, #090f10);
+  --md-sys-color-surface-container-low: light-dark(#eff5f5, #161d1d);
+  --md-sys-color-surface-container: light-dark(#e9efef, #1a2121);
+  --md-sys-color-surface-container-high: light-dark(#e3e9e9, #252b2c);
+  --md-sys-color-surface-container-highest: light-dark(#dde4e4, #303636);
+  --md-sys-color-on-surface: light-dark(#161d1d, #dde4e4);
+  --md-sys-color-on-surface-variant: light-dark(#3f4849, #bec8c9);
+  --md-sys-color-outline: light-dark(#6f797a, #899393);
+  --md-sys-color-outline-variant: light-dark(#bec8c9, #3f4849);
+  --md-sys-color-inverse-surface: light-dark(#2b3232, #dde4e4);
+  --md-sys-color-inverse-on-surface: light-dark(#ecf2f2, #2b3232);
+  --md-sys-color-inverse-primary: light-dark(#80d4db, #00696f);
+  --md-sys-color-scrim: light-dark(#000000, #000000);
+  --md-sys-color-shadow: light-dark(#000000, #000000);
+  --md-sys-color-success: light-dark(#006d43, #76daa1);
+  --md-sys-color-on-success: light-dark(#ffffff, #003920);
+  --md-sys-color-success-container: light-dark(#92f7bc, #005231);
+  --md-sys-color-on-success-container: light-dark(#002111, #92f7bc);
+  --md-sys-color-warning: light-dark(#7d5700, #f7bd51);
+  --md-sys-color-on-warning: light-dark(#ffffff, #422c00);
+  --md-sys-color-warning-container: light-dark(#ffdeaa, #5f4100);
+  --md-sys-color-on-warning-container: light-dark(#271900, #ffdeaa);
+  --md-ref-typeface-plain: "Roboto Flex Variable", system-ui, sans-serif;
+  --md-ref-typeface-mono: "Roboto Mono Variable", ui-monospace, monospace;
+  --md-sys-typescale-display-large: 400 3.5625rem/4rem var(--md-ref-typeface-plain);
+  --md-sys-typescale-display-large-tracking: -0.015625rem;
+  --md-sys-typescale-display-medium: 400 2.8125rem/3.25rem var(--md-ref-typeface-plain);
+  --md-sys-typescale-display-medium-tracking: 0rem;
+  --md-sys-typescale-display-small: 400 2.25rem/2.75rem var(--md-ref-typeface-plain);
+  --md-sys-typescale-display-small-tracking: 0rem;
+  --md-sys-typescale-headline-large: 400 2rem/2.5rem var(--md-ref-typeface-plain);
+  --md-sys-typescale-headline-large-tracking: 0rem;
+  --md-sys-typescale-headline-medium: 400 1.75rem/2.25rem var(--md-ref-typeface-plain);
+  --md-sys-typescale-headline-medium-tracking: 0rem;
+  --md-sys-typescale-headline-small: 400 1.5rem/2rem var(--md-ref-typeface-plain);
+  --md-sys-typescale-headline-small-tracking: 0rem;
+  --md-sys-typescale-title-large: 400 1.375rem/1.75rem var(--md-ref-typeface-plain);
+  --md-sys-typescale-title-large-tracking: 0rem;
+  --md-sys-typescale-title-medium: 500 1rem/1.5rem var(--md-ref-typeface-plain);
+  --md-sys-typescale-title-medium-tracking: 0.009375rem;
+  --md-sys-typescale-title-small: 500 0.875rem/1.25rem var(--md-ref-typeface-plain);
+  --md-sys-typescale-title-small-tracking: 0.00625rem;
+  --md-sys-typescale-body-large: 400 1rem/1.5rem var(--md-ref-typeface-plain);
+  --md-sys-typescale-body-large-tracking: 0.03125rem;
+  --md-sys-typescale-body-medium: 400 0.875rem/1.25rem var(--md-ref-typeface-plain);
+  --md-sys-typescale-body-medium-tracking: 0.015625rem;
+  --md-sys-typescale-body-small: 400 0.75rem/1rem var(--md-ref-typeface-plain);
+  --md-sys-typescale-body-small-tracking: 0.025rem;
+  --md-sys-typescale-label-large: 500 0.875rem/1.25rem var(--md-ref-typeface-plain);
+  --md-sys-typescale-label-large-tracking: 0.00625rem;
+  --md-sys-typescale-label-medium: 500 0.75rem/1rem var(--md-ref-typeface-plain);
+  --md-sys-typescale-label-medium-tracking: 0.03125rem;
+  --md-sys-typescale-label-small: 500 0.6875rem/1rem var(--md-ref-typeface-plain);
+  --md-sys-typescale-label-small-tracking: 0.03125rem;
+  --md-sys-shape-corner-extra-small: 4px;
+  --md-sys-shape-corner-small: 8px;
+  --md-sys-shape-corner-medium: 12px;
+  --md-sys-shape-corner-large: 16px;
+  --md-sys-shape-corner-large-increased: 20px;
+  --md-sys-shape-corner-extra-large: 28px;
+  --md-sys-shape-corner-extra-large-increased: 32px;
+  --md-sys-shape-corner-extra-extra-large: 48px;
+  --md-sys-shape-corner-full: 9999px;
+  --md-comp-button-shape: var(--md-sys-shape-corner-full);
+  --md-sys-density: 0;
+  --md-sys-motion-spatial-fast: 350ms cubic-bezier(.42,1.67,.21,.9);
+  --md-sys-motion-spatial-default: 500ms cubic-bezier(.38,1.21,.22,1);
+  --md-sys-motion-spatial-slow: 650ms cubic-bezier(.39,1.29,.35,.98);
+  --md-sys-motion-effects-fast: 150ms cubic-bezier(.31,.94,.34,1);
+  --md-sys-motion-effects-default: 200ms cubic-bezier(.34,.8,.34,1);
+  --md-sys-motion-effects-slow: 300ms cubic-bezier(.34,.88,.34,1);
+  --md-sys-motion-easing-emphasized-decelerate: cubic-bezier(.05,.7,.1,1);
+  --md-sys-motion-easing-emphasized-accelerate: cubic-bezier(.3,0,.8,.15);
+  --md-sys-motion-easing-standard: cubic-bezier(.2,0,0,1);
+}
+
+/* Elevación y modo: no los exporta el panel. */
+:root {
+  --md-sys-elevation-1:0 1px 2px rgb(0 0 0/.3),0 1px 3px 1px rgb(0 0 0/.15);
+  --md-sys-elevation-2:0 1px 2px rgb(0 0 0/.3),0 2px 6px 2px rgb(0 0 0/.15);
+  --md-sys-elevation-3:0 1px 3px rgb(0 0 0/.3),0 4px 8px 3px rgb(0 0 0/.15);
+  --md-sys-elevation-4:0 2px 3px rgb(0 0 0/.3),0 6px 10px 4px rgb(0 0 0/.15);
+  --md-sys-elevation-5:0 4px 4px rgb(0 0 0/.3),0 8px 12px 6px rgb(0 0 0/.15);
+}
+/* html:root gana al color-scheme que MUI pone en :root. */
+html:root { color-scheme: light dark; }
+html:root[data-theme='light'] { color-scheme: light; }
+html:root[data-theme='dark'] { color-scheme: dark; }

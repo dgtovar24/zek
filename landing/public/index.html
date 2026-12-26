@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Zek, el gestor de secretos que alojas tú</title>
+  <meta name="description" content="Gestor de secretos y variables de entorno de código abierto. Cifra en tu equipo, guarda en tu servidor y pasa los valores a tus programas en memoria.">
+  <meta name="color-scheme" content="light dark">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Deja de pasar el .env por el chat">
+  <meta property="og:description" content="Zek guarda los secretos de tu equipo cifrados, en tu propio servidor.">
+  <meta property="og:url" content="__SITE__/">
+  <meta property="og:image" content="__SITE__/img/portada.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="canonical" href="__SITE__/">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="preload" href="/fonts/roboto-flex.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/roboto-mono.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/tokens.css">
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/main.js"></script>
+</head>
+<body>
+<a class="skip" href="#contenido">Saltar al contenido</a>
+
+<svg class="sprite" aria-hidden="true">
+  <symbol id="i-copy" viewBox="0 0 24 24"><path d="M16 1H4a2 2 0 0 0-2 2v14h2V3h12V1zm3 4H8a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2zm0 16H8V7h11v14z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></symbol>
+  <symbol id="i-warning" viewBox="0 0 24 24"><path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><path d="M16.59 8.59 12 13.17 7.41 8.59 6 10l6 6 6-6z"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><path d="M18 8h-1V6A5 5 0 0 0 7 6v2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2zM9 6a3 3 0 0 1 6 0v2H9V6zm9 14H6V10h12v10z"/></symbol>
+  <symbol id="i-logo" viewBox="0 0 48 48"><rect width="48" height="48" rx="14" fill="var(--md-sys-color-primary)"/><path d="M14 15h20v4.2L21.2 31H34v4H14v-4.2L26.8 19H14z" fill="var(--md-sys-color-on-primary)"/></symbol>
+</svg>
+
+<header class="bar wrap">
+  <a class="brand" href="/"><svg aria-hidden="true"><use href="#i-logo"/></svg>Zek</a>
+  <nav aria-label="Secciones">
+    <a href="#como">Cómo se usa</a>
+    <a href="#equipo">En equipo</a>
+    <a href="#seguridad">Seguridad</a>
+    <!--if:published-->
+    <a href="https://github.com/dgtovar24/zek">GitHub</a>
+    <!--/if-->
+  </nav>
+</header>
+
+<main id="contenido">
+
+  <section class="hero wrap" id="instalar">
+    <h1>Deja de pasar el <span class="nowrap">.env</span> por el chat</h1>
+
+    <div class="command main-command">
+      <fieldset class="connected">
+        <legend class="visually-hidden">Qué quieres instalar</legend>
+        <label><input type="radio" name="os" id="os-unix" checked><span>macOS y Linux</span></label>
+        <label><input type="radio" name="os" id="os-windows"><span>Windows</span></label>
+        <label><input type="radio" name="os" id="os-server"><span>Servidor</span></label>
+      </fieldset>
+      <div class="line">
+        <pre data-for="unix"><code>curl -fsSL __SITE__<wbr>/install.sh | sh</code></pre>
+        <pre data-for="windows"><code>curl.exe -fLO https://github.com/dgtovar24/zek/releases/latest/download/zek_windows_amd64.tar.gz
+tar -xf zek_windows_amd64.tar.gz zek.exe</code></pre>
+        <pre data-for="server"><code>git clone https://github.com/dgtovar24/zek.git
+cd zek/deploy
+./setup.sh zek.tuempresa.com
+docker compose up -d --build</code></pre>
+        <button type="button" class="copy" data-copy hidden>
+          <svg class="off" aria-hidden="true"><use href="#i-copy"/></svg><svg class="on" aria-hidden="true"><use href="#i-check"/></svg>
+          <span class="label" aria-live="polite">Copiar</span>
+        </button>
+      </div>
+      <!--if:soon-->
+      <p class="soon">La primera versión todavía no está publicada. Estos comandos funcionarán en cuanto salga.</p>
+      <!--/if-->
+    </div>
+
+    <div class="intro">
+      <p class="lead">Zek guarda los secretos de tu equipo cifrados, en tu propio servidor, y se los pasa a tus programas en memoria. Ni quien administra ese servidor puede leerlos.</p>
+      <p class="note">Código abierto, licencia MIT.<br>El instalador es un script corto: <a href="/install.sh">léelo antes</a>.</p>
+    </div>
+  </section>
+
+  <section class="wrap demo" aria-labelledby="demo-t">
+    <div class="head">
+      <h2 id="demo-t">Esto es lo que guarda el servidor</h2>
+      <p>Cambia el .env de ejemplo. Se cifra aquí, en tu navegador, con el mismo formato que usa Zek. Nada sale de esta página.</p>
+    </div>
+    <div class="panes">
+      <div class="pane mine">
+        <label for="demo-env">Lo que ves tú</label>
+        <textarea id="demo-env" rows="7" readonly spellcheck="false" autocomplete="off" autocapitalize="off">DATABASE_URL=postgres://app:ejemplo@db:5432/tienda
+STRIPE_SECRET_KEY=sk_test_ejemplo
+JWT_SECRET=cambia-esto</textarea>
+      </div>
+      <div class="pane theirs">
+        <h3>Lo que ve el servidor</h3>
+        <ul id="demo-blobs">
+            <li><span>secreto 1, versión 1, 121 bytes</span><code>hp1tiwcJBjvXmlvSvWjeJrRrmcMEOZTCQSxuXpvNlzLE8NcnF5ARxRIVRvI0XxQvLU2wIsZU/piyEdyHSAKoLxgGUpq7WGsWwEli5d3U3NbBhLfmBBg7j+tRihzO5f6sxNIZDxfQ1xTzG2GJMaLC4XJi6pdqXSBqkw==</code></li>
+            <li><span>secreto 2, versión 1, 104 bytes</span><code>D196nMdI4wnT2oTHKj47tnLjthvTy8nBJ+hQ/a7nadIVJLBjZAPDkxYc+lBgOm/6KuOEJ4nsiWfpdn0B2SXTbAt/NRo3PQSzuWjOl6KlculPOlycQGq5X+ofqqMvJd2DXy47lJfGLZk=</code></li>
+            <li><span>secreto 3, versión 1, 93 bytes</span><code>AnPfM3Iir39zdLT05Ws/GGQ0y/lwbpLr9TwMrG1z0URpF9WwNyqyLZDL6IkNcXlzZp1q8Ykz4iBUn8ciVjDBUjQMIV96Qd0pNpXaXGJmn+L+wIrheqgFwcoL+/5b</code></li>
+        </ul>
+      </div>
+    </div>
+    <p class="caption">Ni siquiera los nombres de las variables llegan en claro. Lo que el servidor sí sabe es cuántos secretos hay y cuánto ocupan.</p>
+  </section>
+
+  <section class="wrap" id="como" aria-labelledby="como-t">
+    <h2 id="como-t">Del .env a <code>zek run</code> en cuatro órdenes</h2>
+    <ol class="steps">
+      <li>
+        <div><h3>Entra en tu servidor</h3><p>La sesión se guarda en el llavero del sistema. La contraseña no se guarda en ningún sitio.</p></div>
+        <pre><code><b>zek login https://zek.tuempresa.com -u ana</b>
+Contraseña maestra:
+Has iniciado sesión como ana.</code></pre>
+      </li>
+      <li>
+        <div><h3>Vincula la carpeta</h3><p>Crea <code>.zek.json</code>, que no contiene secretos. Súbelo a git y el resto del equipo se ahorra este paso.</p></div>
+        <pre><code><b>zek init</b>
+Carpeta vinculada a Tienda.
+Entorno por defecto: dev</code></pre>
+      </li>
+      <li>
+        <div><h3>Sube el .env que ya tienes</h3><p>Primero te enseña los cambios. Después los cifra en tu equipo y los envía.</p></div>
+        <pre><code><b>zek push .env</b>
+  <i>+ API_KEY</i>
+  <i>+ LOG_LEVEL</i>
+¿Aplicar 2 cambios en Tienda · dev? [s/N] s
+Tienda · dev: 2 creados.</code></pre>
+      </li>
+      <li>
+        <div><h3>Arranca como siempre</h3><p>Los secretos llegan al programa como variables de entorno, sin escribir nada en disco. Ya puedes borrar el .env.</p></div>
+        <pre><code><b>zek run -- node servidor.js</b>
+zek: 2 secretos de Tienda · dev
+Servidor listo en :3000</code></pre>
+      </li>
+    </ol>
+  </section>
+
+  <section class="wrap shot" aria-labelledby="web-t">
+    <div class="head">
+      <h2 id="web-t">Y una web para todo lo demás</h2>
+      <p>Edita secretos, compara versiones, separa <code>dev</code>, <code>staging</code> y <code>prod</code>, y decide quién entra en cada uno.</p>
+    </div>
+    <picture>
+      <source srcset="/img/secretos-movil.webp" media="(max-width: 599px)" width="390" height="844">
+      <source srcset="/img/secretos-oscuro.webp" media="(prefers-color-scheme: dark)">
+      <img src="/img/secretos-claro.webp" width="1366" height="860" loading="lazy" alt="Lista de secretos de un proyecto en la web de Zek, con los valores ocultos y botones para mostrar, copiar, ver el historial, editar y borrar.">
+    </picture>
+  </section>
+
+  <section class="band" id="equipo" aria-labelledby="equipo-t">
+    <div class="wrap">
+      <h2 id="equipo-t">La gente entra y sale. Las claves cambian con ella.</h2>
+      <div class="stories">
+        <article>
+          <h3>Cuando entra alguien</h3>
+          <p>Cada persona tiene una huella. Te la lee en voz alta, la comparas y tu navegador le cifra solo las claves de los entornos que le tocan.</p>
+          <div class="mock" role="img" aria-label="Ejemplo de la ventana para aprobar a Bruno Sanz, con los seis grupos de números de su huella.">
+            <strong>Aprobar a Bruno Sanz</strong>
+            <span class="print"><span>28567</span><span>13917</span><span>82817</span><span>10624</span><span>49505</span><span>08032</span></span>
+            <span class="tick"><svg><use href="#i-check"/></svg>Bruno Sanz me ha leído su huella y coincide</span>
+            <span class="act">Aprobar y cifrar claves</span>
+          </div>
+        </article>
+        <article>
+          <h3>Cuando se va</h3>
+          <p>Revocar cambia la clave del entorno y vuelve a cifrarlo entero. Lo que ya leyó no se puede borrar de su memoria, así que Zek te da la lista de lo que conviene cambiar.</p>
+          <div class="mock" role="img" aria-label="Ejemplo de la ventana para revocar a Bruno Sanz, que avisa de que se generará una clave nueva.">
+            <strong>¿Revocar a Bruno Sanz?</strong>
+            <span>Se generará una clave nueva para Development y Staging y se volverán a cifrar sus secretos para el resto del equipo.</span>
+            <span class="tick"><svg><use href="#i-check"/></svg>Darme la lista de secretos expuestos</span>
+            <span class="act danger">Revocar y rotar claves</span>
+          </div>
+        </article>
+      </div>
+      <div class="audit">
+        <div>
+          <h3>Todo queda apuntado</h3>
+          <p>Cada entrada del registro va encadenada a la anterior. Si alguien cambia o borra una desde la base de datos, la comprobación lo detecta.</p>
+        </div>
+        <table>
+          <caption class="visually-hidden">Ejemplo del registro de auditoría</caption>
+          <thead><tr><th scope="col">Hora</th><th scope="col">Quién</th><th scope="col">Qué</th><th scope="col">Dónde</th></tr></thead>
+          <tbody>
+            <tr><td>18:16:41</td><td>ana</td><td>Acceso revocado</td><td>bruno</td></tr>
+            <tr><td>18:16:41</td><td>ana</td><td>Clave rotada</td><td>Staging</td></tr>
+            <tr><td>18:16:38</td><td>ana</td><td>Service Token creado</td><td>GitHub Actions</td></tr>
+            <tr><td>18:16:37</td><td>bruno</td><td>Secretos leídos</td><td>Development</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap ci" aria-labelledby="ci-t">
+    <div>
+      <h2 id="ci-t">El mismo comando en tu CI</h2>
+      <p>Un Service Token abre un solo entorno, siempre caduca y se revoca al momento. Puede ser de solo lectura y aceptar solo algunas IP.</p>
+      <p>Funciona en GitHub Actions, GitLab CI y Docker.</p>
+    </div>
+    <pre tabindex="0" aria-label="Ejemplo para GitHub Actions"><code>env:
+  ZEK_SERVER: https://zek.tuempresa.com
+  ZEK_TOKEN: ${{ secrets.ZEK_TOKEN }}
+steps:
+  - uses: actions/checkout@v7
+  - run: |
+      curl -fsSL __SITE__/install.sh |
+        ZEK_INSTALL_DIR=/usr/local/bin sh
+  - run: <b>zek run -- ./deploy.sh</b></code></pre>
+  </section>
+
+  <section class="wrap" id="seguridad" aria-labelledby="seg-t">
+    <div class="head">
+      <h2 id="seg-t">Qué protege Zek y qué no</h2>
+      <p>El diseño parte de que alguien controla tu servidor. Esto es lo que se encontraría.</p>
+    </div>
+    <div class="knows">
+      <div>
+        <h3>No puede leer</h3>
+        <ul>
+          <li>El nombre, el valor, las etiquetas y el comentario de cada secreto</li>
+          <li>Las claves de los entornos</li>
+          <li>Tu contraseña maestra ni tu Recovery Kit</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Sí puede ver</h3>
+        <ul>
+          <li>Usuarios, proyectos, entornos y quién accede a cada uno</li>
+          <li>Cuándo y desde qué IP entra cada persona</li>
+          <li>Cuántos secretos hay, cuánto ocupan y cuándo cambian</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Podría intentar</h3>
+        <ul>
+          <li>Servirte una web modificada que robe la contraseña al escribirla. La CLI no tiene ese problema, porque se instala aparte</li>
+          <li>Borrar datos o dejar de funcionar</li>
+        </ul>
+      </div>
+    </div>
+    <p class="warning"><svg aria-hidden="true"><use href="#i-warning"/></svg><span><strong>Ninguna auditoría externa ha revisado Zek todavía.</strong> Tenlo en cuenta antes de guardar secretos importantes.</span></p>
+    <dl class="crypto">
+      <div><dt>AES-256-GCM</dt><dd>Cifra cada secreto y lo ata a su entorno y a su versión</dd></div>
+      <div><dt>Argon2id</dt><dd>Convierte tu contraseña en clave, con 64 MiB por intento</dd></div>
+      <div><dt>X25519</dt><dd>Entrega la clave de un entorno a cada persona</dd></div>
+      <div><dt>Ed25519</dt><dd>Firma quién dio acceso a quién</dd></div>
+    </dl>
+  </section>
+
+  <section class="wrap faq" aria-labelledby="faq-t">
+    <h2 id="faq-t">Preguntas</h2>
+    <div>
+      <details>
+        <summary>¿Qué necesito para alojarlo?<svg aria-hidden="true"><use href="#i-more"/></svg></summary>
+        <p>Un equipo con Docker (Compose 2.24 o posterior), los puertos 80 y 443 libres y un dominio que apunte a él. Para probarlo en tu ordenador basta con <code>./setup.sh localhost</code>.</p>
+      </details>
+      <details>
+        <summary>¿Funciona sin Internet?<svg aria-hidden="true"><use href="#i-more"/></svg></summary>
+        <p>Sí. Zek no hace ninguna petición hacia fuera y no usa correo, SMS ni cuentas de terceros. En una red interna crea su propio certificado.</p>
+      </details>
+      <details>
+        <summary>¿Y si olvido la contraseña?<svg aria-hidden="true"><use href="#i-more"/></svg></summary>
+        <p>Usas tu Recovery Kit, un código que guardas en papel al crear la cuenta. Nadie puede restablecer tu contraseña, tampoco quien administra el servidor. Una organización puede además repartir la recuperación entre varias personas.</p>
+      </details>
+      <details>
+        <summary>¿Puedo recuperar mis secretos como .env?<svg aria-hidden="true"><use href="#i-more"/></svg></summary>
+        <p>Cuando quieras: <code>zek pull</code> los descarga como .env o JSON.</p>
+      </details>
+      <details>
+        <summary>¿Cuánto cuesta?<svg aria-hidden="true"><use href="#i-more"/></svg></summary>
+        <p>Nada. La licencia MIT permite usarlo, modificarlo y distribuirlo, también en productos comerciales. Solo pagas el servidor donde lo pongas.</p>
+      </details>
+    </div>
+  </section>
+
+  <section class="wrap" aria-labelledby="fin-t">
+    <div class="command end">
+      <h2 id="fin-t">Borra tu último .env</h2>
+      <div class="line">
+        <pre><code>curl -fsSL __SITE__<wbr>/install.sh | sh</code></pre>
+        <button type="button" class="copy" data-copy hidden>
+          <svg class="off" aria-hidden="true"><use href="#i-copy"/></svg><svg class="on" aria-hidden="true"><use href="#i-check"/></svg>
+          <span class="label" aria-live="polite">Copiar</span>
+        </button>
+      </div>
+      <p><a href="#instalar">Windows y servidor</a></p>
+    </div>
+  </section>
+</main>
+
+<footer class="wrap">
+  <span class="brand"><svg aria-hidden="true"><use href="#i-logo"/></svg>Zek</span>
+  <p>Código abierto, licencia MIT. Esta página no usa cookies ni analítica.</p>
+</footer>
+</body>
+</html>
