@@ -211,3 +211,17 @@ func Verify(pub, sig []byte, parts ...[]byte) bool {
 	}
 	return ed25519.Verify(pub, msg, sig)
 }
+
+// Equal compara dos cadenas en tiempo constante.
+func Equal(a, b string) bool {
+	return a != "" && subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
+}
+
+// MatchToken compara un secreto de alta entropía con su SHA-256.
+func MatchToken(secret string, hash []byte) bool {
+	h := sha256.Sum256([]byte(secret))
+	return subtle.ConstantTimeCompare(h[:], hash) == 1
+}
+
+// RandomBytes devuelve n bytes de un CSPRNG.
+func RandomBytes(n int) []byte { return random(n) }

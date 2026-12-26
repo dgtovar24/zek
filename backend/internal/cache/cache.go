@@ -295,3 +295,14 @@ func (c *Cache) Blocked(ctx context.Context, id string) (time.Duration, error) {
 func (c *Cache) Clear(ctx context.Context, id string) error {
 	return c.c.Do(ctx, c.c.B().Del().Key("zek:fail:"+id, "zek:block:"+id).Build()).Error()
 }
+
+// MarkMFA anota que la sesión actual ya superó el segundo factor.
+func (c *Cache) MarkMFA(ctx context.Context, token string) error {
+	hash := auth.HashToken(token)
+	s, err := c.load(ctx, hash)
+	if err != nil {
+		return err
+	}
+	s.MFA = true
+	return c.saveSession(ctx, hash, s)
+}
