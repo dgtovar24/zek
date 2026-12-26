@@ -68,6 +68,7 @@ test('segundo factor, passkey y recuperación con el kit', async ({ ana, open })
     await dora.link('Dora Vega dora').click();
     await dora.logout();
     await dora.link('¿Olvidaste la contraseña? Usa tu Recovery Kit').click();
+    await expect(dora.heading('Recupera tu cuenta')).toBeVisible(); // /login también tiene un campo «Usuario»
     await dora.field('Usuario').fill(DORA.username);
     await dora.field('Clave de recuperación').fill(kit);
     await dora.field('Contraseña maestra nueva').fill(newPassword);

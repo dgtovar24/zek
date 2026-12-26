@@ -16,6 +16,7 @@ test('las pantallas cumplen WCAG 2.2 AA en claro y en oscuro', async ({ ana }) =
     await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
     for (const name of ['Secretos', 'Entornos', 'Service Tokens y CLI', 'Auditoría', 'Claves y recuperación', 'Organización']) {
       await ana.link(name).click();
+      await expect(ana.link(name)).toHaveAttribute('aria-current', 'page'); // hasta entonces sigue la pantalla anterior
       await expect(page.getByRole('main').getByRole('progressbar')).toHaveCount(0);
       await check(page, `${name} (${colorScheme})`);
       if (name === 'Auditoría') await ana.link('Secretos').click();
@@ -27,6 +28,7 @@ test('las pantallas cumplen WCAG 2.2 AA en claro y en oscuro', async ({ ana }) =
       }
     }
     await ana.link('Proyectos').click();
+    await expect(ana.heading('Proyectos')).toBeVisible();
     await check(page, `Proyectos (${colorScheme})`);
     await ana.link('Accesible').click();
   }

@@ -11,8 +11,6 @@ import type { Kit } from '../../shared/lib/recoveryKit';
 import { useUi } from '../../stores/ui';
 import { useVault } from '../../stores/vault';
 
-setUnauthorizedHandler(endSession);
-
 /** El nombre de usuario entra en el AAD, así que debe coincidir byte a byte. */
 export const normalizeUsername = (u: string): string => u.trim().toLowerCase();
 export const usernamePattern = /^[a-z0-9][a-z0-9._@+-]{2,127}$/;
@@ -113,13 +111,22 @@ export async function unlockWithPasskey(passkeys: Passkey[]): Promise<void> {
 }
 
 export async function signOut(): Promise<void> {
-  await api('POST', '/auth/logout').catch((e: unknown) => {
-    if (!(e instanceof ApiError) || e.status !== 401) throw e;
-  });
   // Cargar de nuevo la página vacía toda la memoria de la pestaña. Con una
   // invitación a medias no, porque también vive en ella.
-  if (useUi.getState().invite) endSession();
-  else location.replace('/login');
+  const reload = !useUi.getState().invite;
+  // Otra petición a medias puede volver con un 401 y llevar a /login antes que
+  // la recarga, que borraría lo que ya se hubiera escrito allí.
+  if (reload) setUnauthorizedHandler(() => undefined);
+  try {
+    await api('POST', '/auth/logout');
+  } catch (e) {
+    if (!(e instanceof ApiError) || e.status !== 401) {
+      setUnauthorizedHandler(endSession);
+      throw e;
+    }
+  }
+  if (reload) location.replace('/login');
+  else endSession();
 }
 
 // ------------------------------------------------------------ Cuenta nueva
