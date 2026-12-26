@@ -168,6 +168,16 @@ func (s *Server) regenerateRecovery(_ http.ResponseWriter, r *http.Request) (any
 // -------------------------------------------------------------------- TOTP
 
 func (s *Server) totpBegin(_ http.ResponseWriter, r *http.Request) (any, error) {
+	in, err := decode[struct {
+		AuthSecret []byte `json:"auth_secret"`
+	}](r)
+	if err != nil {
+		return nil, err
+	}
+	// Con una sesión robada, activar un segundo factor dejaría fuera a su dueño.
+	if err := s.reauth(r, in.AuthSecret); err != nil {
+		return nil, err
+	}
 	u := &principalFrom(r).user
 	if u.TotpEnabledAt != nil {
 		return nil, domain.Conflict("totp_enabled", "La app autenticadora ya está activada.")
@@ -594,16 +604,21 @@ func (s *Server) revokeSession(_ http.ResponseWriter, r *http.Request) (any, err
 	if err != nil {
 		return nil, err
 	}
-	err = s.cache.RevokeSession(r.Context(), principalFrom(r).user.ID, id)
-	if errors.Is(err, cache.ErrNotFound) {
-		err = domain.ErrNotFound
+	u := &principalFrom(r).user
+	if err := s.cache.RevokeSession(r.Context(), u.ID, id); errors.Is(err, cache.ErrNotFound) {
+		return nil, domain.ErrNotFound
+	} else if err != nil {
+		return nil, err
 	}
-	return nil, err
+	return nil, s.auditUser(r, u, domain.Event{Action: domain.ActSessionRevoked, Metadata: map[string]any{"session_id": id}})
 }
 
 func (s *Server) revokeOtherSessions(_ http.ResponseWriter, r *http.Request) (any, error) {
 	p := principalFrom(r)
-	return nil, s.cache.RevokeAll(r.Context(), p.user.ID, p.session.ID)
+	if err := s.cache.RevokeAll(r.Context(), p.user.ID, p.session.ID); err != nil {
+		return nil, err
+	}
+	return nil, s.auditUser(r, &p.user, domain.Event{Action: domain.ActSessionRevoked, Metadata: map[string]any{"scope": "others"}})
 }
 
 // ---------------------------------------------------------- Huellas fijadas

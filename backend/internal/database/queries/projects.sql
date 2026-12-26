@@ -2,10 +2,13 @@
 INSERT INTO projects (id, org_id, name, description, created_by) VALUES (@id, @org_id, @name, @description, @created_by);
 
 -- name: ListProjects :many
--- Los administradores de la organización ven todos; el resto, solo los suyos.
+-- Los administradores de la organización ven todos; el resto, solo los suyos, y
+-- los recuentos no delatan entornos a los que no llegan.
 SELECT p.id, p.name, p.description, p.created_at, p.updated_at, pm.role,
-    (SELECT count(*) FROM environments e WHERE e.project_id = p.id) AS environments,
-    (SELECT count(*) FROM secrets s WHERE s.project_id = p.id) AS secrets,
+    (SELECT count(*) FROM environments e WHERE e.project_id = p.id AND (@all_projects::boolean OR pm.role = 'admin'
+        OR EXISTS (SELECT 1 FROM environment_permissions ep WHERE ep.environment_id = e.id AND ep.user_id = @user_id))) AS environments,
+    (SELECT count(*) FROM secrets s WHERE s.project_id = p.id AND (@all_projects::boolean OR pm.role = 'admin'
+        OR EXISTS (SELECT 1 FROM environment_permissions ep WHERE ep.environment_id = s.environment_id AND ep.user_id = @user_id))) AS secrets,
     (SELECT count(*) FROM project_members x WHERE x.project_id = p.id) AS members,
     (SELECT count(*) FROM environments e JOIN project_members x ON x.project_id = e.project_id
         LEFT JOIN environment_permissions ep ON ep.environment_id = e.id AND ep.user_id = x.user_id
@@ -107,7 +110,8 @@ DELETE FROM environment_key_wraps WHERE org_id = $1 AND environment_id = $2 AND 
 SELECT * FROM environment_key_wraps WHERE org_id = $1 AND environment_id = $2 AND user_id = $3;
 
 -- name: ListWraps :many
-SELECT environment_id, user_id, key_version, wrapped_by, created_at FROM environment_key_wraps WHERE org_id = $1 AND project_id = $2;
+SELECT environment_id, user_id, key_version, wrapped_by, created_at FROM environment_key_wraps WHERE org_id = $1 AND project_id = $2
+ORDER BY environment_id; -- orden fijo: dos rotaciones a la vez no se bloquean entre sí
 
 -- name: ListEnvWrapUsers :many
 SELECT user_id FROM environment_key_wraps WHERE org_id = $1 AND environment_id = $2;

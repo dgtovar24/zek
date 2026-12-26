@@ -10,6 +10,8 @@ import (
 	"net/netip"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-webauthn/webauthn/webauthn"
@@ -93,7 +95,7 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		case errors.Is(err, context.Canceled):
 			return
 		default:
-			s.log.ErrorContext(r.Context(), "error interno", "route", route(r), "error", err)
+			s.log.ErrorContext(r.Context(), "error interno", "route", route(r), "error", database.Describe(err))
 			de = &domain.Error{Status: http.StatusInternalServerError, Code: "internal", Message: "Error interno del servidor."}
 		}
 	}
@@ -138,9 +140,14 @@ func newID(id uuid.UUID) error {
 	return nil
 }
 
+// text valida un texto visible: longitud en caracteres y sin controles, que
+// PostgreSQL rechazaría o que confundirían a quien lea la auditoría.
 func text(field, v string, minLen, maxLen int) error {
-	if n := len(strings.TrimSpace(v)); n < minLen || len(v) > maxLen {
+	if utf8.RuneCountInString(strings.TrimSpace(v)) < minLen || utf8.RuneCountInString(v) > maxLen {
 		return domain.Invalid(field + ": longitud no válida.")
+	}
+	if strings.ContainsFunc(v, func(c rune) bool { return unicode.IsControl(c) && c != '\n' && c != '\r' && c != '\t' }) {
+		return domain.Invalid(field + ": contiene caracteres no permitidos.")
 	}
 	return nil
 }

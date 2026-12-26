@@ -167,7 +167,12 @@ func (s *Server) addQuorumWraps(_ http.ResponseWriter, r *http.Request) (any, er
 	if err != nil {
 		return nil, err
 	}
-	return nil, s.orgTx(r, func(q *db.Queries, o *orgCtx) error { return storeQuorumWraps(r, q, o, in.Wraps) })
+	return nil, s.orgTx(r, func(q *db.Queries, o *orgCtx) error {
+		if err := storeQuorumWraps(r, q, o, in.Wraps); err != nil {
+			return err
+		}
+		return domain.Record(r.Context(), q, o.org.ID, s.actor(r), domain.Event{Action: domain.ActQuorumExtended, ResourceType: "organization", ResourceID: o.org.ID.String(), Metadata: map[string]any{"environments": len(in.Wraps)}})
+	})
 }
 
 func (s *Server) deleteQuorum(_ http.ResponseWriter, r *http.Request) (any, error) {

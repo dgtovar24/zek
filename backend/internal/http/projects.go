@@ -430,6 +430,10 @@ func (s *Server) dropKeys(r *http.Request, q *db.Queries, o *orgCtx, a *domain.A
 			if err := q.FlagRotation(r.Context(), db.FlagRotationParams{OrgID: o.org.ID, ID: env}); err != nil {
 				return err
 			}
+			// Sin rotación siguen vivos los tokens del entorno; al menos, no los suyos.
+			if _, err := q.RevokeTokensOf(r.Context(), db.RevokeTokensOfParams{OrgID: o.org.ID, UserID: user, EnvironmentID: &env}); err != nil {
+				return err
+			}
 			continue
 		}
 		if err := s.rotateTx(r, q, o, a, rot, user); err != nil {
@@ -522,6 +526,11 @@ func (s *Server) updateProjectMember(_ http.ResponseWriter, r *http.Request) (an
 		if err := domain.SetGrants(r.Context(), q, o.org.ID, a.ProjectID, user, in.Role, in.EnvAccess); err != nil {
 			return err
 		}
+		if in.Role != domain.RoleAdmin {
+			if _, err := q.RevokeInvitationsOf(r.Context(), db.RevokeInvitationsOfParams{OrgID: o.org.ID, ProjectID: &a.ProjectID, UserID: user}); err != nil {
+				return err
+			}
+		}
 		return domain.Record(r.Context(), q, o.org.ID, s.actor(r), domain.Event{Action: domain.ActMemberUpdated, ResourceType: "user", ResourceID: user.String(), ProjectID: &a.ProjectID, Metadata: map[string]any{"role": in.Role, "env_access": in.EnvAccess, "lost_access": lost}})
 	})
 }
@@ -556,6 +565,9 @@ func (s *Server) revokeProjectMember(_ http.ResponseWriter, r *http.Request) (an
 			return err
 		}
 		if err := s.dropKeys(r, q, o, a, user, held, in.Rotations); err != nil {
+			return err
+		}
+		if _, err := q.RevokeInvitationsOf(r.Context(), db.RevokeInvitationsOfParams{OrgID: o.org.ID, ProjectID: &a.ProjectID, UserID: user}); err != nil {
 			return err
 		}
 		n, err := q.RemoveProjectMember(r.Context(), db.RemoveProjectMemberParams{OrgID: o.org.ID, ProjectID: a.ProjectID, UserID: user})

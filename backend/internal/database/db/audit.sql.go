@@ -75,6 +75,17 @@ func (q *Queries) AuditChain(ctx context.Context, arg AuditChainParams) ([]Audit
 	return items, nil
 }
 
+const getAuditHead = `-- name: GetAuditHead :one
+SELECT org_id, seq, hash FROM audit_heads WHERE org_id = $1
+`
+
+func (q *Queries) GetAuditHead(ctx context.Context, orgID uuid.UUID) (AuditHead, error) {
+	row := q.db.QueryRow(ctx, getAuditHead, orgID)
+	var i AuditHead
+	err := row.Scan(&i.OrgID, &i.Seq, &i.Hash)
+	return i, err
+}
+
 const initAuditHead = `-- name: InitAuditHead :exec
 INSERT INTO audit_heads (org_id, seq, hash) VALUES ($1, 0, $2) ON CONFLICT DO NOTHING
 `
@@ -251,34 +262,11 @@ func (q *Queries) ListAuditActors(ctx context.Context, arg ListAuditActorsParams
 	return items, nil
 }
 
-const listAuditHeads = `-- name: ListAuditHeads :many
-SELECT org_id, seq, hash FROM audit_heads ORDER BY org_id
-`
-
-func (q *Queries) ListAuditHeads(ctx context.Context) ([]AuditHead, error) {
-	rows, err := q.db.Query(ctx, listAuditHeads)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []AuditHead{}
-	for rows.Next() {
-		var i AuditHead
-		if err := rows.Scan(&i.OrgID, &i.Seq, &i.Hash); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listAuditOrgs = `-- name: ListAuditOrgs :many
-SELECT DISTINCT org_id FROM audit_logs ORDER BY org_id
+SELECT org_id FROM audit_logs UNION SELECT org_id FROM audit_heads UNION SELECT id FROM organizations ORDER BY 1
 `
 
+// Une las tres fuentes: así también se detecta una cadena borrada entera.
 func (q *Queries) ListAuditOrgs(ctx context.Context) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, listAuditOrgs)
 	if err != nil {

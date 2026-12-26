@@ -124,6 +124,12 @@ func (s *Server) deleteOrg(_ http.ResponseWriter, r *http.Request) (any, error) 
 func (s *Server) listOrgMembers(_ http.ResponseWriter, r *http.Request) (any, error) {
 	out := []map[string]any{}
 	err := s.orgTx(r, func(q *db.Queries, o *orgCtx) error {
+		// Quien administra algún proyecto necesita la lista para añadir gente.
+		if manages, err := q.ManagesAnyProject(r.Context(), db.ManagesAnyProjectParams{OrgID: o.org.ID, UserID: o.p.user.ID}); err != nil {
+			return err
+		} else if !manages && o.role != domain.RoleAdmin {
+			return domain.ErrForbidden
+		}
 		rows, err := q.ListOrgMembers(r.Context(), o.org.ID)
 		for _, m := range rows {
 			e := map[string]any{"user_id": m.UserID, "username": m.Username, "display_name": m.DisplayName, "role": m.Role, "created_at": m.CreatedAt,
@@ -181,6 +187,11 @@ func (s *Server) setOrgRole(_ http.ResponseWriter, r *http.Request) (any, error)
 		if n == 0 {
 			return domain.ErrNotFound
 		}
+		if in.Role != domain.RoleAdmin {
+			if _, err := q.RevokeInvitationsOf(r.Context(), db.RevokeInvitationsOfParams{OrgID: o.org.ID, UserID: user}); err != nil {
+				return err
+			}
+		}
 		return domain.Record(r.Context(), q, o.org.ID, s.actor(r), domain.Event{Action: domain.ActOrgMemberRole, ResourceType: "user", ResourceID: user.String(), Metadata: map[string]any{"role": in.Role}})
 	})
 }
@@ -210,6 +221,13 @@ func (s *Server) removeOrgMember(_ http.ResponseWriter, r *http.Request) (any, e
 		if envs, err = q.FlagRotationForUser(r.Context(), db.FlagRotationForUserParams{UserID: user, OrgID: o.org.ID}); err != nil {
 			return err
 		}
+		tokens, err := q.RevokeTokensOf(r.Context(), db.RevokeTokensOfParams{OrgID: o.org.ID, UserID: user})
+		if err != nil {
+			return err
+		}
+		if _, err := q.RevokeInvitationsOf(r.Context(), db.RevokeInvitationsOfParams{OrgID: o.org.ID, UserID: user, Received: true}); err != nil {
+			return err
+		}
 		n, err := q.RemoveOrgMember(r.Context(), db.RemoveOrgMemberParams{OrgID: o.org.ID, UserID: user})
 		if err != nil {
 			return err
@@ -217,7 +235,7 @@ func (s *Server) removeOrgMember(_ http.ResponseWriter, r *http.Request) (any, e
 		if n == 0 {
 			return domain.ErrNotFound
 		}
-		return domain.Record(r.Context(), q, o.org.ID, s.actor(r), domain.Event{Action: domain.ActOrgMemberRemoved, ResourceType: "user", ResourceID: user.String(), Metadata: map[string]any{"rotation_required": envs}})
+		return domain.Record(r.Context(), q, o.org.ID, s.actor(r), domain.Event{Action: domain.ActOrgMemberRemoved, ResourceType: "user", ResourceID: user.String(), Metadata: map[string]any{"rotation_required": envs, "revoked_tokens": tokens}})
 	})
 	return map[string]any{"rotation_required": envs}, err
 }

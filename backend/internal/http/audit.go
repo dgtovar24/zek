@@ -97,6 +97,8 @@ func (s *Server) listAudit(_ http.ResponseWriter, r *http.Request) (any, error) 
 
 const exportMax = 100_000
 
+var errExport = domain.Invalid("Son más de 100 000 eventos. Acota las fechas y exporta por partes.")
+
 func (s *Server) exportAudit(w http.ResponseWriter, r *http.Request) {
 	p, err := auditFilter(r.URL.Query())
 	format := r.URL.Query().Get("format")
@@ -114,12 +116,14 @@ func (s *Server) exportAudit(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		p.OrgID = o.org.ID
-		for len(rows) < exportMax {
+		for {
 			page, err := q.ListAudit(r.Context(), p)
 			if err != nil {
 				return err
 			}
-			rows = append(rows, page...)
+			if rows = append(rows, page...); len(rows) > exportMax {
+				return errExport
+			}
 			if len(page) < int(p.RowLimit) {
 				break
 			}

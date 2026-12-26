@@ -4,6 +4,9 @@ INSERT INTO audit_heads (org_id, seq, hash) VALUES ($1, 0, $2) ON CONFLICT DO NO
 -- name: LockAuditHead :one
 SELECT * FROM audit_heads WHERE org_id = $1 FOR UPDATE;
 
+-- name: GetAuditHead :one
+SELECT * FROM audit_heads WHERE org_id = $1;
+
 -- name: AdvanceAuditHead :exec
 UPDATE audit_heads SET seq = $2, hash = $3 WHERE org_id = $1;
 
@@ -32,8 +35,6 @@ ORDER BY actor_id, seq DESC;
 -- name: AuditChain :many
 SELECT * FROM audit_logs WHERE org_id = @org_id AND seq > @after_seq ORDER BY seq LIMIT 1000;
 
--- name: ListAuditHeads :many
-SELECT * FROM audit_heads ORDER BY org_id;
-
 -- name: ListAuditOrgs :many
-SELECT DISTINCT org_id FROM audit_logs ORDER BY org_id;
+-- Une las tres fuentes: así también se detecta una cadena borrada entera.
+SELECT org_id FROM audit_logs UNION SELECT org_id FROM audit_heads UNION SELECT id FROM organizations ORDER BY 1;

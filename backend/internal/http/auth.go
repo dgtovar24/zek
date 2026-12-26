@@ -237,7 +237,20 @@ type mfaTicket struct {
 	Source string    `json:"source"`
 }
 
+// failFloor es lo mínimo que tarda en llegar un fallo de credenciales. Auditar
+// el intento cuesta unos milisegundos que solo ocurren si la cuenta existe, y
+// sin este suelo se notarían al medir muchas respuestas.
+const failFloor = 250 * time.Millisecond
+
+func pad(r *http.Request, start time.Time) {
+	select {
+	case <-time.After(time.Until(start.Add(failFloor))):
+	case <-r.Context().Done():
+	}
+}
+
 func (s *Server) login(w http.ResponseWriter, r *http.Request) (any, error) {
+	start := time.Now()
 	in, err := decode[struct {
 		Username   string `json:"username"`
 		AuthSecret []byte `json:"auth_secret"`
@@ -278,6 +291,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) (any, error) {
 				return nil, err
 			}
 		}
+		pad(r, start)
 		return nil, errCredentials
 	}
 	if err := s.cache.Clear(r.Context(), block); err != nil {
@@ -388,11 +402,10 @@ func clearCookie(w http.ResponseWriter) {
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) (any, error) {
 	p := principalFrom(r)
 	clearCookie(w)
-	err := s.cache.RevokeSession(r.Context(), p.user.ID, p.session.ID)
-	if errors.Is(err, cache.ErrNotFound) {
-		err = nil
+	if err := s.cache.RevokeSession(r.Context(), p.user.ID, p.session.ID); err != nil && !errors.Is(err, cache.ErrNotFound) {
+		return nil, err
 	}
-	return nil, err
+	return nil, s.auditUser(r, &p.user, domain.Event{Action: domain.ActLogout})
 }
 
 // --------------------------------------------------------------------- MFA
@@ -526,6 +539,7 @@ func (s *Server) recoverBegin(_ http.ResponseWriter, r *http.Request) (any, erro
 }
 
 func (s *Server) recoverFinish(_ http.ResponseWriter, r *http.Request) (any, error) {
+	start := time.Now()
 	if err := s.limit(r, "recover-finish:"+ipFrom(r), 5, 15*time.Minute); err != nil {
 		return nil, err
 	}
@@ -552,6 +566,7 @@ func (s *Server) recoverFinish(_ http.ResponseWriter, r *http.Request) (any, err
 		return nil, err
 	}
 	if st.UserID == uuid.Nil {
+		pad(r, start)
 		return nil, bad
 	}
 	var u db.User
@@ -566,6 +581,7 @@ func (s *Server) recoverFinish(_ http.ResponseWriter, r *http.Request) (any, err
 		if err := s.auditUser(r, &u, domain.Event{Action: domain.ActRecoveryFailed}); err != nil {
 			return nil, err
 		}
+		pad(r, start)
 		return nil, bad
 	}
 	err = s.store.Tx(r.Context(), database.Scope{UserID: u.ID}, func(q *db.Queries) error {
@@ -596,11 +612,18 @@ var errInvite = &domain.Error{Status: http.StatusNotFound, Code: "bad_invitation
 
 // withInvitation abre una transacción en la organización que invita.
 func (s *Server) withInvitation(r *http.Request, token string, user uuid.UUID, fn func(q *db.Queries, i *db.Invitation) error) error {
-	if err := s.limit(r, "invite:"+ipFrom(r), 20, 15*time.Minute); err != nil {
+	// Quien acierta no se frena; quien falla, enseguida y cada vez más.
+	block := "invite|" + ipFrom(r)
+	if wait, err := s.cache.Blocked(r.Context(), block); err != nil {
+		return err
+	} else if wait > 0 {
+		return tooMany(wait)
+	}
+	if err := s.limit(r, "invite:"+ipFrom(r), 60, 15*time.Minute); err != nil {
 		return err
 	}
 	hash := auth.HashToken(token)
-	return s.store.Tx(r.Context(), database.Scope{UserID: user, Lookup: hash}, func(q *db.Queries) error {
+	err := s.store.Tx(r.Context(), database.Scope{UserID: user, Lookup: hash}, func(q *db.Queries) error {
 		i, err := q.FindInvitation(r.Context(), hash)
 		if database.IsNotFound(err) {
 			return errInvite
@@ -612,6 +635,13 @@ func (s *Server) withInvitation(r *http.Request, token string, user uuid.UUID, f
 		}
 		return fn(q, &i)
 	})
+	if errors.Is(err, errInvite) {
+		s.log.WarnContext(r.Context(), "invitación no válida", "ip", ipFrom(r))
+		if err := s.cache.Fail(r.Context(), block); err != nil {
+			return err
+		}
+	}
+	return err
 }
 
 func (s *Server) inviteLookup(_ http.ResponseWriter, r *http.Request) (any, error) {

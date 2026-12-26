@@ -32,6 +32,9 @@ UPDATE org_members SET role = @role WHERE org_id = @org_id AND user_id = @user_i
 -- name: LockOrgAdmins :many
 SELECT user_id FROM org_members WHERE org_id = $1 AND role = 'admin' ORDER BY user_id FOR UPDATE;
 
+-- name: ManagesAnyProject :one
+SELECT EXISTS (SELECT 1 FROM project_members WHERE org_id = $1 AND user_id = $2 AND role = 'admin')::boolean;
+
 -- name: RemoveOrgMember :execrows
 DELETE FROM org_members WHERE org_id = $1 AND user_id = $2;
 
@@ -59,6 +62,12 @@ SELECT i.* FROM invitations i WHERE i.token_hash = $1
 -- name: AcceptInvitation :execrows
 UPDATE invitations SET accepted_at = now()
 WHERE id = $1 AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > now();
+
+-- name: RevokeInvitationsOf :execrows
+-- Enlaces que repartió, o que recibió, alguien que pierde el acceso.
+UPDATE invitations SET revoked_at = now() WHERE org_id = @org_id AND accepted_at IS NULL AND revoked_at IS NULL
+  AND (sqlc.narg(project_id)::uuid IS NULL OR project_id = sqlc.narg(project_id))
+  AND (invited_by = @user_id::uuid OR (@received::boolean AND username = (SELECT u.username FROM users u WHERE u.id = @user_id::uuid)));
 
 -- name: RevokeInvitation :execrows
 UPDATE invitations SET revoked_at = now() WHERE id = @id AND org_id = @org_id AND accepted_at IS NULL AND revoked_at IS NULL

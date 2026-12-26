@@ -393,6 +393,7 @@ func (q *Queries) ListEnvPermissions(ctx context.Context, arg ListEnvPermissions
 }
 
 const listEnvWrapUsers = `-- name: ListEnvWrapUsers :many
+
 SELECT user_id FROM environment_key_wraps WHERE org_id = $1 AND environment_id = $2
 `
 
@@ -401,6 +402,7 @@ type ListEnvWrapUsersParams struct {
 	EnvironmentID uuid.UUID
 }
 
+// orden fijo: dos rotaciones a la vez no se bloquean entre sí
 func (q *Queries) ListEnvWrapUsers(ctx context.Context, arg ListEnvWrapUsersParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, listEnvWrapUsers, arg.OrgID, arg.EnvironmentID)
 	if err != nil {
@@ -530,23 +532,25 @@ func (q *Queries) ListProjectMembers(ctx context.Context, arg ListProjectMembers
 
 const listProjects = `-- name: ListProjects :many
 SELECT p.id, p.name, p.description, p.created_at, p.updated_at, pm.role,
-    (SELECT count(*) FROM environments e WHERE e.project_id = p.id) AS environments,
-    (SELECT count(*) FROM secrets s WHERE s.project_id = p.id) AS secrets,
+    (SELECT count(*) FROM environments e WHERE e.project_id = p.id AND ($1::boolean OR pm.role = 'admin'
+        OR EXISTS (SELECT 1 FROM environment_permissions ep WHERE ep.environment_id = e.id AND ep.user_id = $2))) AS environments,
+    (SELECT count(*) FROM secrets s WHERE s.project_id = p.id AND ($1::boolean OR pm.role = 'admin'
+        OR EXISTS (SELECT 1 FROM environment_permissions ep WHERE ep.environment_id = s.environment_id AND ep.user_id = $2))) AS secrets,
     (SELECT count(*) FROM project_members x WHERE x.project_id = p.id) AS members,
     (SELECT count(*) FROM environments e JOIN project_members x ON x.project_id = e.project_id
         LEFT JOIN environment_permissions ep ON ep.environment_id = e.id AND ep.user_id = x.user_id
         LEFT JOIN environment_key_wraps w ON w.environment_id = e.id AND w.user_id = x.user_id
         WHERE e.project_id = p.id AND (x.role = 'admin' OR ep.user_id IS NOT NULL) AND w.user_id IS NULL) AS pending_keys,
     (SELECT count(*) FROM environments e WHERE e.project_id = p.id AND e.rotation_required) AS rotations
-FROM projects p LEFT JOIN project_members pm ON pm.project_id = p.id AND pm.user_id = $1
-WHERE p.org_id = $2 AND (pm.user_id IS NOT NULL OR $3::boolean)
+FROM projects p LEFT JOIN project_members pm ON pm.project_id = p.id AND pm.user_id = $2
+WHERE p.org_id = $3 AND (pm.user_id IS NOT NULL OR $1::boolean)
 ORDER BY p.updated_at DESC
 `
 
 type ListProjectsParams struct {
+	AllProjects bool
 	UserID      uuid.UUID
 	OrgID       uuid.UUID
-	AllProjects bool
 }
 
 type ListProjectsRow struct {
@@ -563,9 +567,10 @@ type ListProjectsRow struct {
 	Rotations    int64
 }
 
-// Los administradores de la organización ven todos; el resto, solo los suyos.
+// Los administradores de la organización ven todos; el resto, solo los suyos, y
+// los recuentos no delatan entornos a los que no llegan.
 func (q *Queries) ListProjects(ctx context.Context, arg ListProjectsParams) ([]ListProjectsRow, error) {
-	rows, err := q.db.Query(ctx, listProjects, arg.UserID, arg.OrgID, arg.AllProjects)
+	rows, err := q.db.Query(ctx, listProjects, arg.AllProjects, arg.UserID, arg.OrgID)
 	if err != nil {
 		return nil, err
 	}
@@ -598,6 +603,7 @@ func (q *Queries) ListProjects(ctx context.Context, arg ListProjectsParams) ([]L
 
 const listWraps = `-- name: ListWraps :many
 SELECT environment_id, user_id, key_version, wrapped_by, created_at FROM environment_key_wraps WHERE org_id = $1 AND project_id = $2
+ORDER BY environment_id
 `
 
 type ListWrapsParams struct {

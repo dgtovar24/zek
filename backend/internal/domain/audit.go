@@ -24,6 +24,8 @@ const (
 	ActOrgMemberRemoved   = "ORG_MEMBER_REMOVED"
 	ActLogin              = "LOGIN"
 	ActLoginFailed        = "LOGIN_FAILED"
+	ActLogout             = "LOGOUT"
+	ActSessionRevoked     = "SESSION_REVOKED"
 	ActAccountRecovered   = "ACCOUNT_RECOVERED"
 	ActRecoveryFailed     = "RECOVERY_FAILED"
 	ActPasswordChanged    = "PASSWORD_CHANGED"
@@ -53,6 +55,7 @@ const (
 	ActAuditExported      = "AUDIT_EXPORTED"
 	ActQuorumCreated      = "QUORUM_CREATED"
 	ActQuorumDeleted      = "QUORUM_DELETED"
+	ActQuorumExtended     = "QUORUM_COVERAGE_EXTENDED"
 	ActQuorumRequested    = "QUORUM_RECOVERY_REQUESTED"
 	ActQuorumApproved     = "QUORUM_RECOVERY_APPROVED"
 	ActQuorumClosed       = "QUORUM_RECOVERY_CLOSED"
@@ -168,7 +171,8 @@ type ChainReport struct {
 	Problem string // vacío si la cadena es íntegra
 }
 
-// VerifyChain recorre toda la cadena de una organización.
+// VerifyChain recorre toda la cadena de una organización. Necesita una foto
+// fija (Store.Snapshot): si no, una entrada nueva parecería una manipulación.
 func VerifyChain(ctx context.Context, q *db.Queries, org uuid.UUID) (*ChainReport, error) {
 	r := &ChainReport{OrgID: org, Head: GenesisHash(org)}
 	for {
@@ -195,7 +199,7 @@ func VerifyChain(ctx context.Context, q *db.Queries, org uuid.UUID) (*ChainRepor
 			break
 		}
 	}
-	head, err := q.LockAuditHead(ctx, org)
+	head, err := q.GetAuditHead(ctx, org)
 	if database.IsNotFound(err) {
 		r.Problem = "falta la cabecera de la cadena"
 	} else if err != nil {

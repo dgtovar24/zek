@@ -15,8 +15,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/google/uuid"
-
 	"github.com/dgtovar24/zek/backend/internal/cache"
 	"github.com/dgtovar24/zek/backend/internal/config"
 	"github.com/dgtovar24/zek/backend/internal/database"
@@ -156,23 +154,10 @@ func verifyAudit(ctx context.Context) error {
 	}
 	defer store.Close()
 	broken := 0
-	err = store.Tx(ctx, database.Scope{}, func(q *db.Queries) error {
+	err = store.Snapshot(ctx, func(q *db.Queries) error {
 		orgs, err := q.ListAuditOrgs(ctx)
 		if err != nil {
 			return err
-		}
-		heads, err := q.ListAuditHeads(ctx)
-		if err != nil {
-			return err
-		}
-		seen := map[uuid.UUID]bool{}
-		for _, id := range orgs {
-			seen[id] = true
-		}
-		for _, h := range heads {
-			if !seen[h.OrgID] { // cabecera sin ninguna entrada: se vació la cadena
-				orgs = append(orgs, h.OrgID)
-			}
 		}
 		for _, id := range orgs {
 			r, err := domain.VerifyChain(ctx, q, id)

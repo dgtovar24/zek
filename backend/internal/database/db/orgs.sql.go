@@ -366,6 +366,22 @@ func (q *Queries) LockOrgAdmins(ctx context.Context, orgID uuid.UUID) ([]uuid.UU
 	return items, nil
 }
 
+const managesAnyProject = `-- name: ManagesAnyProject :one
+SELECT EXISTS (SELECT 1 FROM project_members WHERE org_id = $1 AND user_id = $2 AND role = 'admin')::boolean
+`
+
+type ManagesAnyProjectParams struct {
+	OrgID  uuid.UUID
+	UserID uuid.UUID
+}
+
+func (q *Queries) ManagesAnyProject(ctx context.Context, arg ManagesAnyProjectParams) (bool, error) {
+	row := q.db.QueryRow(ctx, managesAnyProject, arg.OrgID, arg.UserID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const removeOrgMember = `-- name: RemoveOrgMember :execrows
 DELETE FROM org_members WHERE org_id = $1 AND user_id = $2
 `
@@ -396,6 +412,33 @@ type RevokeInvitationParams struct {
 
 func (q *Queries) RevokeInvitation(ctx context.Context, arg RevokeInvitationParams) (int64, error) {
 	result, err := q.db.Exec(ctx, revokeInvitation, arg.ID, arg.OrgID, arg.ProjectID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const revokeInvitationsOf = `-- name: RevokeInvitationsOf :execrows
+UPDATE invitations SET revoked_at = now() WHERE org_id = $1 AND accepted_at IS NULL AND revoked_at IS NULL
+  AND ($2::uuid IS NULL OR project_id = $2)
+  AND (invited_by = $3::uuid OR ($4::boolean AND username = (SELECT u.username FROM users u WHERE u.id = $3::uuid)))
+`
+
+type RevokeInvitationsOfParams struct {
+	OrgID     uuid.UUID
+	ProjectID *uuid.UUID
+	UserID    uuid.UUID
+	Received  bool
+}
+
+// Enlaces que repartió, o que recibió, alguien que pierde el acceso.
+func (q *Queries) RevokeInvitationsOf(ctx context.Context, arg RevokeInvitationsOfParams) (int64, error) {
+	result, err := q.db.Exec(ctx, revokeInvitationsOf,
+		arg.OrgID,
+		arg.ProjectID,
+		arg.UserID,
+		arg.Received,
+	)
 	if err != nil {
 		return 0, err
 	}

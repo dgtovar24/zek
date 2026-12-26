@@ -310,10 +310,6 @@ func (s *Server) requireToken(next http.Handler) http.Handler {
 			s.fail(w, r, err)
 			return
 		}
-		if err := s.limit(r, "token:"+parts[0], 120, time.Minute); err != nil {
-			s.fail(w, r, err)
-			return
-		}
 		var t db.ServiceToken
 		err := s.store.Tx(r.Context(), database.Scope{Lookup: parts[0]}, func(q *db.Queries) error {
 			var err error
@@ -332,6 +328,10 @@ func (s *Server) requireToken(next http.Handler) http.Handler {
 			}
 			if !ipAllowed(ipFrom(r), t.IpAllowlist) || !ipAllowed(ipFrom(r), o.IpAllowlist) {
 				return &domain.Error{Status: http.StatusForbidden, Code: "ip_blocked", Message: "Esta dirección IP no está autorizada para el token."}
+			}
+			// Después de autenticar: conocer el public_id no basta para agotar su cupo.
+			if err := s.limit(r, "token:"+t.PublicID, 120, time.Minute); err != nil {
+				return err
 			}
 			return q.TouchToken(r.Context(), db.TouchTokenParams{ID: t.ID, OrgID: t.OrgID})
 		})

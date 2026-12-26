@@ -485,6 +485,45 @@ func (q *Queries) RevokeToken(ctx context.Context, arg RevokeTokenParams) (int64
 	return result.RowsAffected(), nil
 }
 
+const revokeTokensOf = `-- name: RevokeTokensOf :many
+UPDATE service_tokens SET revoked_at = now() WHERE org_id = $1 AND created_by = $2::uuid AND revoked_at IS NULL
+  AND ($3::uuid IS NULL OR project_id = $3)
+  AND ($4::uuid IS NULL OR environment_id = $4) RETURNING name
+`
+
+type RevokeTokensOfParams struct {
+	OrgID         uuid.UUID
+	UserID        uuid.UUID
+	ProjectID     *uuid.UUID
+	EnvironmentID *uuid.UUID
+}
+
+// Quien creó un token pudo guardárselo: al perder el acceso, deja de valer.
+func (q *Queries) RevokeTokensOf(ctx context.Context, arg RevokeTokensOfParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, revokeTokensOf,
+		arg.OrgID,
+		arg.UserID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		items = append(items, name)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const touchToken = `-- name: TouchToken :exec
 UPDATE service_tokens SET last_used_at = now() WHERE id = $1 AND org_id = $2 AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute')
 `

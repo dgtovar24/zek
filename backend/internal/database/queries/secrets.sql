@@ -54,5 +54,11 @@ UPDATE service_tokens SET last_used_at = now() WHERE id = $1 AND org_id = $2 AND
 -- name: RevokeToken :execrows
 UPDATE service_tokens SET revoked_at = now() WHERE org_id = $1 AND project_id = $2 AND id = $3 AND revoked_at IS NULL;
 
+-- name: RevokeTokensOf :many
+-- Quien creó un token pudo guardárselo: al perder el acceso, deja de valer.
+UPDATE service_tokens SET revoked_at = now() WHERE org_id = @org_id AND created_by = @user_id::uuid AND revoked_at IS NULL
+  AND (sqlc.narg(project_id)::uuid IS NULL OR project_id = sqlc.narg(project_id))
+  AND (sqlc.narg(environment_id)::uuid IS NULL OR environment_id = sqlc.narg(environment_id)) RETURNING name;
+
 -- name: RevokeEnvTokens :many
 UPDATE service_tokens SET revoked_at = now() WHERE org_id = $1 AND environment_id = $2 AND revoked_at IS NULL RETURNING name;

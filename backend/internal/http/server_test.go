@@ -329,7 +329,8 @@ func TestLoginDoesNotRevealUsersAndBacksOff(t *testing.T) {
 func TestTOTP(t *testing.T) {
 	h := newHarness(t)
 	ana := h.bootstrap()
-	secret := ana.ok("POST", "/me/totp", nil)["secret"].(string)
+	ana.fails(403, "bad_password", "POST", "/me/totp", obj{"auth_secret": rnd(32)}) // una sesión robada no basta
+	secret := ana.ok("POST", "/me/totp", obj{"auth_secret": ana.secret})["secret"].(string)
 	var stored []byte
 	must(t, h.admin.QueryRow(t.Context(), "SELECT totp_secret FROM users WHERE id=$1", ana.id).Scan(&stored))
 	if bytes.Contains(stored, []byte(secret)) {
@@ -581,6 +582,51 @@ func TestOrgPolicies(t *testing.T) {
 	})
 }
 
+// Quien pierde el acceso no puede volver con lo que creó o recibió antes.
+func TestRemovalLeavesNoWayBack(t *testing.T) {
+	h := newHarness(t)
+	ana := h.bootstrap()
+	project, envs := ana.project("dev", "prod")
+	base := fmt.Sprintf("/orgs/{org}/projects/%s", project)
+	eve := h.person("eve")
+	spare := ana.invite(eve.name, nil) // segundo enlace, sin usar
+	eve.ok("POST", "/auth/register", obj{"token": ana.invite(eve.name, obj{"project_id": project, "project_role": "admin"}), "user": eve.registration()})
+	eve.loadMe()
+	w := ana.wrap(project, envs[0], 1, eve)
+	w["key_version"] = 1
+	ana.ok("POST", base+"/wraps", obj{"wraps": []obj{w}})
+
+	secret := auth.RandomToken()
+	hash := sha256.Sum256([]byte(secret))
+	public := strings.ReplaceAll(uuid.NewString(), "-", "")
+	eve.ok("POST", base+"/tokens", obj{"public_id": public, "environment_id": envs[0], "name": "de eve", "can_write": false, "auth_hash": hash[:], "wrapped_key": rnd(60), "key_version": 1, "expires_in_days": 30})
+	accomplice := h.person("accomplice")
+	link := eve.invite(accomplice.name, obj{"project_id": project, "project_role": "developer"})
+	ci := h.person("ci")
+	ci.bearer = tokenPrefix + public + "." + secret
+	ci.ok("GET", "/token/environment", nil)
+
+	ana.ok("DELETE", "/orgs/{org}/members/"+eve.id.String(), nil)
+	ci.fails(401, "unauthorized", "GET", "/token/environment", nil)
+	accomplice.fails(404, "bad_invitation", "POST", "/auth/invitations/lookup", obj{"token": link})
+	eve.fails(404, "bad_invitation", "POST", "/me/invitations/accept", obj{"token": spare})
+}
+
+// Nadie ve más de lo que le toca, ni siquiera en los recuentos.
+func TestLeastPrivilegeListings(t *testing.T) {
+	h := newHarness(t)
+	ana := h.bootstrap()
+	project, envs := ana.project("dev", "prod")
+	bob := h.join(ana, "bob", obj{"project_id": project, "project_role": "viewer", "env_access": []obj{{"environment_id": envs[0], "can_write": false}}})
+	if p := bob.ok("GET", "/orgs/{org}/projects", nil)["list"].([]any)[0].(obj); p["environments"] != 1.0 || p["pending_keys"] != nil {
+		t.Fatalf("%v", p)
+	}
+	bob.fails(403, "forbidden", "GET", "/orgs/{org}/members", nil)
+	ana.ok("GET", "/orgs/{org}/members", nil)
+	ana.fails(400, "invalid", "PATCH", "/me", obj{"display_name": "nulo\x00"})
+	ana.ok("PATCH", "/me", obj{"display_name": strings.Repeat("ñ", 128)})
+}
+
 func TestInvitationSingleUse(t *testing.T) {
 	h := newHarness(t)
 	ana := h.bootstrap()
@@ -645,6 +691,7 @@ func TestAuditChain(t *testing.T) {
 		"UPDATE audit_logs SET metadata='{\"mfa\": false }' WHERE seq=2",
 		"DELETE FROM audit_logs WHERE seq=2",
 		"DELETE FROM audit_logs WHERE seq=(SELECT max(seq) FROM audit_logs)",
+		"DELETE FROM audit_logs; DELETE FROM audit_heads",
 	} {
 		tx, err := h.admin.Begin(ctx)
 		must(t, err)
@@ -656,6 +703,11 @@ func TestAuditChain(t *testing.T) {
 			t.Fatalf("no se detectó: %s", tamper)
 		}
 		must(t, tx.Rollback(ctx))
+	}
+	orgs, err := db.New(h.admin).ListAuditOrgs(ctx)
+	must(t, err)
+	if len(orgs) != 1 || orgs[0] != org {
+		t.Fatalf("%v", orgs)
 	}
 	page := ana.ok("GET", "/orgs/{org}/audit?limit=1", nil)
 	if len(page["events"].([]any)) != 1 || page["has_more"] != true {
@@ -713,5 +765,12 @@ func TestSPAHeaders(t *testing.T) {
 	nonce := strings.TrimSuffix(strings.TrimPrefix(b1, `<meta content="`), `">`)
 	if b1 == b2 || !strings.Contains(csp, "'nonce-"+nonce+"'") || strings.Contains(csp, "unsafe-inline") {
 		t.Fatalf("CSP: %s\n%s", csp, b1)
+	}
+	must(t, os.Mkdir(h.s.cfg.WebDir+"/assets", 0o700))
+	res, err := http.Get(srv.URL + "/assets/")
+	must(t, err)
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusNotFound {
+		t.Fatal("se listan los archivos de /assets/")
 	}
 }

@@ -23,6 +23,10 @@ func (s *Server) spa() http.HandlerFunc {
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/assets/") {
+			if strings.HasSuffix(r.URL.Path, "/") {
+				http.NotFound(w, r) // sin listado de directorios
+				return
+			}
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 			// Un worker usa la CSP de su propia respuesta, y el de Argon2id compila WASM.
 			w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; frame-ancestors 'none'")

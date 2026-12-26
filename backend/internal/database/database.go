@@ -69,6 +69,12 @@ func (s *Store) Tx(ctx context.Context, scope Scope, fn func(*db.Queries) error)
 	})
 }
 
+// Snapshot ejecuta fn sobre una foto fija y de solo lectura de la base de datos.
+func (s *Store) Snapshot(ctx context.Context, fn func(*db.Queries) error) error {
+	opts := pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
+	return pgx.BeginTxFunc(ctx, s.pool, opts, func(tx pgx.Tx) error { return fn(db.New(tx)) })
+}
+
 // SetScope cambia el contexto RLS dentro de una transacción ya abierta.
 func SetScope(ctx context.Context, q *db.Queries, scope Scope) error {
 	return q.SetContext(ctx, db.SetContextParams{OrgID: optional(scope.OrgID), UserID: optional(scope.UserID), LookupKey: scope.Lookup})
@@ -85,6 +91,16 @@ func optional(id uuid.UUID) string {
 func IsUnique(err error) bool {
 	var pg *pgconn.PgError
 	return errors.As(err, &pg) && pg.Code == "23505"
+}
+
+// Describe resume un error para el log. El detalle de PostgreSQL incluye los
+// valores de la fila, que no deben registrarse.
+func Describe(err error) string {
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) {
+		return "PostgreSQL " + pg.Code + " " + pg.TableName + " " + pg.ConstraintName
+	}
+	return err.Error()
 }
 
 // IsNotFound indica que la consulta no devolvió filas.
