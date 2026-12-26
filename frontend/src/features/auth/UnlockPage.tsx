@@ -35,7 +35,7 @@ export default function UnlockPage() {
     <AuthLayout title="Desbloquea tu bóveda" intro="Tu sesión sigue abierta, pero las claves solo viven en la memoria de esta pestaña.">
       {idle && <Alert severity="info" icon={<LockClockRounded />}>Se bloqueó sola tras {me.auto_lock_minutes} minutos sin actividad.</Alert>}
       <Stack direction="row" sx={{ alignItems: 'center', gap: 2 }}>
-        <Avatar sx={{ width: 48, height: 48, bgcolor: 'var(--md-sys-color-secondary-container)', color: 'var(--md-sys-color-on-secondary-container)' }}>{me.display_name.charAt(0).toUpperCase()}</Avatar>
+        <Avatar aria-hidden sx={{ width: 48, height: 48, bgcolor: 'var(--md-sys-color-secondary-container)', color: 'var(--md-sys-color-on-secondary-container)' }}>{me.display_name.charAt(0).toUpperCase()}</Avatar>
         <Box sx={{ minWidth: 0 }}>
           <Typography variant="subtitle1" noWrap>{me.display_name}</Typography>
           <Typography variant="body2" color="textSecondary" noWrap>{me.username}</Typography>

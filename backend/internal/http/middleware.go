@@ -177,7 +177,8 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 		h.Set("Cross-Origin-Opener-Policy", "same-origin")
 		h.Set("Cross-Origin-Embedder-Policy", "require-corp")
 		h.Set("Cross-Origin-Resource-Policy", "same-origin")
-		if s.cfg.PublicURL.Scheme == "https" {
+		// En localhost obligaría a usar HTTPS en los demás proyectos del equipo.
+		if s.cfg.PublicURL.Scheme == "https" && s.cfg.PublicURL.Hostname() != "localhost" {
 			h.Set("Strict-Transport-Security", "max-age=63072000; includeSubDomains; preload")
 		}
 		next.ServeHTTP(w, r)

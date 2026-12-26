@@ -1,0 +1,25 @@
+{
+	admin off
+}
+
+{$ZEK_DOMAIN} {
+	# Con ZEK_TLS vacío, Caddy pide el certificado a Let's Encrypt (o usa su
+	# propia CA en localhost, IP y dominios .internal o .local).
+	tls {$ZEK_TLS} {
+		protocols tls1.3
+	}
+
+	# Solo se comprimen los archivos estáticos: comprimir respuestas de la API
+	# permitiría deducir datos por su tamaño (BREACH).
+	@assets path /assets/*
+	encode @assets zstd gzip
+
+	# El servidor pone la CSP, HSTS y el resto de cabeceras. No se activa el
+	# registro de accesos: el de Zek ya omite todo lo sensible.
+	header {
+		-Server
+		-Via
+		defer
+	}
+	reverse_proxy zek:8080
+}

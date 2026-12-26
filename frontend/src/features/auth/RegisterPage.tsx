@@ -6,7 +6,7 @@ import { ErrorAlert } from '../../shared/ui/basics';
 import { useUi } from '../../stores/ui';
 import { AccountForm } from './AccountForm';
 import { AuthLayout } from './AuthLayout';
-import { useInvitation } from './InvitePage';
+import { closeInvitation, useInvitation } from './InvitePage';
 import { useStatus } from './LoginPage';
 
 const toLogin = <Link component={RouterLink} to="/login">¿Ya tienes cuenta? Inicia sesión</Link>;
@@ -14,7 +14,6 @@ const toLogin = <Link component={RouterLink} to="/login">¿Ya tienes cuenta? Ini
 /** El registro está cerrado: solo se entra con una invitación. */
 export default function RegisterPage() {
   const invite = useUi((s) => s.invite);
-  const setInvite = useUi((s) => s.setInvite);
   const info = useInvitation();
   if (!invite) {
     return (
@@ -32,8 +31,7 @@ export default function RegisterPage() {
       intro={`Te unirás a ${info.data.org_name}. Tus claves se generan en este navegador.`}
       username={info.data.username}
       submit={(_, user) => api('POST', '/auth/register', { token: invite.token, user })}
-      // El token ya no sirve; la huella de quien invitó, sí.
-      onEntered={() => setInvite({ token: '', anchor: invite.anchor })}
+      onEntered={() => closeInvitation(info.data.inviter)}
       footer={toLogin}
     />
   );

@@ -9,3 +9,5 @@ coverage/
 playwright-report/
 test-results/
 /deploy/secrets/
+/deploy/certs/
+/deploy/.e2e/

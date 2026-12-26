@@ -5,11 +5,13 @@ import { Link as RouterLink, useLocation, useNavigate, useParams } from 'react-r
 import { api, messageOf } from '../../api/client';
 import { useMe } from '../../api/hooks';
 import { queryClient } from '../../api/query';
-import type { ProjectRole } from '../../api/types';
+import type { ProjectRole, Signer } from '../../api/types';
+import { pinInviter } from '../../api/vault';
 import { dateTime } from '../../shared/lib/format';
 import { ErrorAlert } from '../../shared/ui/basics';
 import { roleNames } from '../../shared/ui/roles';
 import { notify, useUi } from '../../stores/ui';
+import { useVault } from '../../stores/vault';
 import { AuthLayout } from './AuthLayout';
 import { signOut } from './session';
 
@@ -20,12 +22,21 @@ interface InvitationInfo {
   project_role: ProjectRole | null;
   project_name?: string;
   invited_by?: string;
+  inviter?: Signer;
   account_exists: boolean;
 }
 
 export function useInvitation() {
   const token = useUi((s) => s.invite?.token);
   return useQuery({ queryKey: ['invitation', token], queryFn: () => api<InvitationInfo>('POST', '/auth/invitations/lookup', { token }), enabled: !!token, retry: false, staleTime: Infinity });
+}
+
+/** Tras aceptar, el token ya no sirve; la huella del enlace fija a quien invitó. */
+export async function closeInvitation(inviter: Signer | undefined): Promise<void> {
+  const { invite, setInvite } = useUi.getState();
+  setInvite(null);
+  if (!inviter || !invite?.anchor || !useVault.getState().identity) return;
+  if (!(await pinInviter(inviter, invite.anchor))) notify(`La clave de ${inviter.username} no es la del enlace que te envió. Avísale antes de usar secretos: alguien puede haber manipulado el servidor.`, 'error');
 }
 
 export default function InvitePage() {
@@ -63,11 +74,11 @@ export default function InvitePage() {
     setError(undefined);
     try {
       const { org_id } = await api<{ org_id: string }>('POST', '/me/invitations/accept', { token: invite.token });
-      setInvite({ token: '', anchor: invite.anchor });
       useUi.getState().setOrg(org_id);
       await queryClient.invalidateQueries({ queryKey: ['me'] });
-      notify(`Ya formas parte de ${org_name}.`);
       await navigate('/projects', { replace: true });
+      notify(`Ya formas parte de ${org_name}.`);
+      await closeInvitation(info.data.inviter);
     } catch (e) {
       setError(messageOf(e));
       setBusy(false);

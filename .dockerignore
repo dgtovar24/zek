@@ -1,0 +1,11 @@
+*
+!backend
+!frontend
+frontend/node_modules
+frontend/dist
+frontend/tests
+frontend/test-results
+frontend/playwright-report
+**/*_test.go
+**/*.test.ts
+**/.env*

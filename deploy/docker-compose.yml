@@ -1,0 +1,132 @@
+# Zek en producción. Antes de arrancar: ./setup.sh zek.tuempresa.com
+name: zek
+
+x-hardened: &hardened
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "5" }
+
+x-zek: &zek
+  <<: *hardened
+  image: zek:local
+  build:
+    context: ..
+    dockerfile: deploy/Dockerfile
+
+services:
+  # Lo único que se ve desde fuera.
+  caddy:
+    <<: *hardened
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    cap_add: [NET_BIND_SERVICE]
+    environment:
+      ZEK_DOMAIN: ${ZEK_DOMAIN:?ejecuta antes ./setup.sh}
+      ZEK_TLS: ${ZEK_TLS:-}
+    ports:
+      - "80:80" # redirige a HTTPS y valida el certificado
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./certs:/certs:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [edge, app]
+    depends_on:
+      zek: { condition: service_healthy }
+
+  zek:
+    <<: *zek
+    environment:
+      ZEK_PUBLIC_URL: https://${ZEK_DOMAIN}
+      ZEK_TRUSTED_PROXIES: ${ZEK_SUBNET:-172.30.231.0/28}
+      ZEK_DATABASE_URL_FILE: /run/secrets/database_url
+      ZEK_VALKEY_URL_FILE: /run/secrets/valkey_url
+      ZEK_SERVER_SECRET_FILE: /run/secrets/server_secret
+    secrets: [database_url, valkey_url, server_secret]
+    networks: [app, data]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      valkey: { condition: service_healthy }
+
+  # Aplica las migraciones y termina. Es el único con el rol zek_migrator.
+  # También comprueba la auditoría: docker compose run --rm migrate verify-audit-chain
+  migrate:
+    <<: *zek
+    restart: "no"
+    command: [migrate]
+    healthcheck: { disable: true }
+    environment:
+      ZEK_MIGRATOR_DATABASE_URL_FILE: /run/secrets/migrator_database_url
+      ZEK_APP_DB_PASSWORD_FILE: /run/secrets/app_db_password
+    secrets: [migrator_database_url, app_db_password]
+    networks: [data]
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  postgres:
+    <<: *hardened
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    user: "70:70"
+    environment:
+      POSTGRES_DB: zek
+      POSTGRES_USER: zek_migrator
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256 --data-checksums
+    secrets: [postgres_password]
+    volumes: [postgres_data:/var/lib/postgresql/data]
+    tmpfs: ["/run/postgresql:uid=70,gid=70,mode=0700", /tmp]
+    networks: [data]
+    healthcheck:
+      test: [CMD, pg_isready, -U, zek_migrator, -d, zek, -h, 127.0.0.1]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # Solo guarda datos temporales (sesiones, límites, códigos usados). Sin
+  # desalojo: si se llena falla cerrado, en vez de olvidar un código TOTP usado.
+  valkey:
+    <<: *hardened
+    image: valkey/valkey:8-alpine@sha256:082126f460d612af52b7266ca1b20e870a2f03487c680fabd1d6c053f6d2d6b1
+    user: "999:1000"
+    # La contraseña llega por la entrada estándar para que no aparezca en ps.
+    entrypoint: [sh, -c]
+    command:
+      - |
+        { printf 'requirepass '; cat /run/secrets/valkey_password; printf '\nsave ""\nappendonly no\nmaxmemory 256mb\nmaxmemory-policy noeviction\n'; } | exec valkey-server -
+    secrets: [valkey_password]
+    tmpfs: ["/data:uid=999,gid=1000,mode=0700"]
+    networks: [data]
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=$$(cat /run/secrets/valkey_password) valkey-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+networks:
+  edge: {}
+  # Sin salida a Internet. La subred es fija porque Zek solo cree la IP de
+  # cliente que le indica un proxy de esa red.
+  app:
+    internal: true
+    ipam: { config: [{ subnet: "${ZEK_SUBNET:-172.30.231.0/28}" }] }
+  data:
+    internal: true
+
+volumes:
+  postgres_data:
+  caddy_data:
+  caddy_config:
+
+secrets:
+  postgres_password: { file: ./secrets/postgres_password }
+  app_db_password: { file: ./secrets/app_db_password }
+  valkey_password: { file: ./secrets/valkey_password }
+  server_secret: { file: ./secrets/server_secret }
+  database_url: { file: ./secrets/database_url }
+  migrator_database_url: { file: ./secrets/migrator_database_url }
+  valkey_url: { file: ./secrets/valkey_url }

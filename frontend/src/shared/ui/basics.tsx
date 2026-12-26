@@ -83,7 +83,7 @@ export function Loaded<T>({ query, rows = 3, children }: { query: UseQueryResult
   if (query.data !== undefined) return children(query.data);
   if (query.error) return <ErrorAlert error={query.error} onRetry={() => void query.refetch()} />;
   return (
-    <Stack sx={{ gap: 1 }} aria-busy="true" aria-label="Cargando">
+    <Stack sx={{ gap: 1 }} role="status" aria-busy="true" aria-label="Cargando">
       {Array.from({ length: rows }, (_, i) => (
         <Skeleton key={i} variant="rounded" height={64} />
       ))}
@@ -149,7 +149,7 @@ export function CodeBlock({ code, label }: { code: string; label: string }) {
         '& .MuiIconButton-root': { color: 'inherit' },
       }}
     >
-      <Box component="pre" tabIndex={0} aria-label={label} sx={{ m: 0, p: 2, flex: 1, minWidth: 0, overflowX: 'auto', fontFamily: 'var(--md-ref-typeface-mono)', fontSize: '0.875rem', lineHeight: 1.7 }}>
+      <Box component="pre" role="group" tabIndex={0} aria-label={label} sx={{ m: 0, p: 2, flex: 1, minWidth: 0, overflowX: 'auto', fontFamily: 'var(--md-ref-typeface-mono)', fontSize: '0.875rem', lineHeight: 1.7 }}>
         {code}
       </Box>
       <Box sx={{ p: 0.5 }}>
@@ -163,7 +163,7 @@ export function CodeBlock({ code, label }: { code: string; label: string }) {
 export function Fingerprint({ value }: { value: string }) {
   return (
     <Box
-      aria-label={`Huella: ${value}`}
+      role="img" aria-label={`Huella: ${value}`}
       sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, auto)', gap: '8px 20px', width: 'fit-content', p: 2, borderRadius: 'var(--md-sys-shape-corner-large)', bgcolor: 'var(--md-sys-color-surface-container-highest)', fontFamily: 'var(--md-ref-typeface-mono)', fontSize: '1.25rem', fontWeight: 500, letterSpacing: '0.04em' }}
     >
       {value.split(' ').map((g, i) => (

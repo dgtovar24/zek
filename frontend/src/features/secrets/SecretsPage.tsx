@@ -54,21 +54,23 @@ export default function SecretsPage() {
   }
   return (
     <>
-      <Tabs
-        value={env.id} variant="scrollable" allowScrollButtonsMobile aria-label="Entorno" sx={{ mb: 3 }}
-        onChange={(_, id: string) => setParams({ env: project.environments.find((e) => e.id === id)?.slug ?? '' })}
-      >
-        {project.environments.map((e) => {
-          const Icon = envIcon(e.slug);
-          return (
-            <Tab
-              key={e.id} value={e.id} icon={<Icon />} iconPosition="start"
-              label={<span>{e.name} ({e.secrets}){e.protected && <LockRounded titleAccess="Protegido" sx={{ fontSize: 16, ml: 0.75, verticalAlign: '-2px' }} />}</span>}
-            />
-          );
-        })}
-        {admin && <Button component={Link} to={`/projects/${project.id}/environments`} startIcon={<TuneRounded />} sx={{ ml: 1, alignSelf: 'center', flex: 'none' }}>Gestionar entornos</Button>}
-      </Tabs>
+      <Stack direction="row" sx={{ mb: 3, gap: 1, alignItems: 'center', flexWrap: { xs: 'wrap', sm: 'nowrap' } }}>
+        <Tabs
+          value={env.id} variant="scrollable" allowScrollButtonsMobile aria-label="Entorno" sx={{ minWidth: 0 }}
+          onChange={(_, id: string) => setParams({ env: project.environments.find((e) => e.id === id)?.slug ?? '' })}
+        >
+          {project.environments.map((e) => {
+            const Icon = envIcon(e.slug);
+            return (
+              <Tab
+                key={e.id} value={e.id} icon={<Icon />} iconPosition="start"
+                label={<span>{e.name} ({e.secrets}){e.protected && <LockRounded titleAccess="Protegido" sx={{ fontSize: 16, ml: 0.75, verticalAlign: '-2px' }} />}</span>}
+              />
+            );
+          })}
+        </Tabs>
+        {admin && <Button component={Link} to={`/projects/${project.id}/environments`} startIcon={<TuneRounded />} sx={{ flex: 'none' }}>Gestionar entornos</Button>}
+      </Stack>
       {env.has_key ? <EnvSecrets key={env.id + (state?.secret ?? '')} env={env} openId={state?.secret} /> : <KeyPending env={env} />}
     </>
   );

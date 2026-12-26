@@ -26,7 +26,7 @@ const bootstrapSchema = base.extend({ token: z.string().trim().min(1, 'Pega el t
 type AccountValues = z.output<typeof base>;
 
 /** Alta de cuenta: datos primero y, después, el Recovery Kit obligatorio. */
-export function AccountForm({ title, intro, username, bootstrap = false, submit, onEntered, footer }: { title: string; intro: ReactNode; username?: string; bootstrap?: boolean; submit: (v: AccountValues, user: unknown) => Promise<unknown>; onEntered?: () => void; footer?: ReactNode }) {
+export function AccountForm({ title, intro, username, bootstrap = false, submit, onEntered, footer }: { title: string; intro: ReactNode; username?: string; bootstrap?: boolean; submit: (v: AccountValues, user: unknown) => Promise<unknown>; onEntered?: () => Promise<void>; footer?: ReactNode }) {
   const navigate = useNavigate();
   const [account, setAccount] = useState<NewAccount | null>(null);
   const [error, setError] = useState<string>();
@@ -49,8 +49,8 @@ export function AccountForm({ title, intro, username, bootstrap = false, submit,
 
   const enter = async (a: NewAccount) => {
     await enterNewAccount(a);
-    onEntered?.();
     await navigate('/projects', { replace: true });
+    await onEntered?.();
   };
 
   if (account) return <KitStep kit={account.kit} done="Entrar en Zek" onDone={() => enter(account)} />;

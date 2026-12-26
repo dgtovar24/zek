@@ -1,0 +1,8 @@
+# Zek sin Caddy, en http://localhost, para las pruebas de extremo a extremo.
+services:
+  zek:
+    restart: "no"
+    environment:
+      ZEK_PUBLIC_URL: http://localhost:${ZEK_E2E_PORT:-8099}
+    ports: ["127.0.0.1:${ZEK_E2E_PORT:-8099}:8080"]
+    networks: [edge, app, data]

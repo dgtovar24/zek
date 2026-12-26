@@ -71,7 +71,7 @@ export function NavRail({ onNavigate }: { onNavigate?: () => void }) {
         </Button>
         <Stack direction="row" sx={{ alignItems: 'center' }}>
           <ButtonBase component={NavLink} to="/settings/account" sx={{ flex: 1, minWidth: 0, justifyContent: 'flex-start', gap: 1.5, p: 1, borderRadius: 'var(--md-sys-shape-corner-full)', '&:hover, &.active': { bgcolor: 'var(--md-sys-color-surface-container-highest)' } }}>
-            <Avatar sx={{ width: 40, height: 40, bgcolor: 'var(--md-sys-color-tertiary-container)', color: 'var(--md-sys-color-on-tertiary-container)' }}>{me.display_name.charAt(0).toUpperCase() || <PersonRounded />}</Avatar>
+            <Avatar aria-hidden sx={{ width: 40, height: 40, bgcolor: 'var(--md-sys-color-tertiary-container)', color: 'var(--md-sys-color-on-tertiary-container)' }}>{me.display_name.charAt(0).toUpperCase() || <PersonRounded />}</Avatar>
             <Box sx={{ minWidth: 0, textAlign: 'left' }}>
               <Typography variant="subtitle2" noWrap>{me.display_name}</Typography>
               <Typography variant="caption" component="div" color="textSecondary" noWrap>{me.username}</Typography>
@@ -87,7 +87,7 @@ export function NavRail({ onNavigate }: { onNavigate?: () => void }) {
 function Count({ value, alert, hint }: { value: number; alert: boolean; hint?: string | undefined }) {
   return (
     <Badge color="error" variant="dot" invisible={!alert}>
-      <Typography component="span" variant="body2" aria-label={hint ? `${value}, ${hint}` : undefined}>{value}</Typography>
+      <Typography component="span" variant="body2">{value}{hint && <span className="visually-hidden">, {hint}</span>}</Typography>
     </Badge>
   );
 }
@@ -138,7 +138,7 @@ function Switcher() {
         sx={{ width: '100%', justifyContent: 'flex-start', gap: 1.5, p: 1.5, borderRadius: 'var(--md-sys-shape-corner-large)', bgcolor: 'var(--md-sys-color-surface-container-highest)', textAlign: 'left' }}
       >
         <Box sx={{ minWidth: 0, flex: 1 }}>
-          <Typography variant="subtitle1" noWrap>{project?.name ?? 'Todos los proyectos'}</Typography>
+          <Typography variant="subtitle1" component="span" noWrap sx={{ display: 'block' }}>{project?.name ?? 'Todos los proyectos'}</Typography>
           <Typography variant="caption" component="div" color="textSecondary" noWrap>{org?.name ?? 'Sin organización'}</Typography>
         </Box>
         <UnfoldMoreRounded sx={{ color: 'text.secondary' }} />

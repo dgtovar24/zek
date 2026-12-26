@@ -48,7 +48,7 @@ func (s *Server) spa() http.HandlerFunc {
 			return
 		}
 		nonce := auth.RandomToken()
-		csp := "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'nonce-" + nonce + "'; img-src 'self' data:; " +
+		csp := "default-src 'none'; script-src 'self'; style-src 'self' 'nonce-" + nonce + "'; img-src 'self' data:; " +
 			"font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'"
 		if s.cfg.PublicURL.Scheme == "https" {
 			csp += "; upgrade-insecure-requests"

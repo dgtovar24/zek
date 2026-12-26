@@ -1,0 +1,60 @@
+.PHONY: help dev db build cli image e2e test test-backend test-cli test-frontend lint sqlc vectors up
+
+DEV := docker compose -f deploy/docker-compose.dev.yml
+TEST_DB := postgres://zek_migrator:dev@127.0.0.1:5432/zek?sslmode=disable
+TEST_VALKEY := redis://127.0.0.1:6379
+VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+
+help: ## Muestra esta lista
+	@grep -hE '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
+
+dev: db ## Servidor en :8080 y web con recarga en http://localhost:5173
+	@cd backend && ZEK_MIGRATOR_DATABASE_URL='$(TEST_DB)' ZEK_APP_DB_PASSWORD=dev go run ./cmd/zek-server migrate
+	@trap 'kill 0' INT TERM EXIT; \
+	(cd backend && ZEK_LISTEN_ADDR=127.0.0.1:8080 ZEK_PUBLIC_URL=http://localhost:5173 \
+	  ZEK_DATABASE_URL='postgres://zek_app:dev@127.0.0.1:5432/zek?sslmode=disable' ZEK_VALKEY_URL='$(TEST_VALKEY)' \
+	  ZEK_SERVER_SECRET=ZGVzYXJyb2xsby1sb2NhbC1uby11c2FyLWVuLXByb2Q= ZEK_WEB_DIR=../frontend/dist go run ./cmd/zek-server) & \
+	(cd frontend && npm run dev) & wait
+
+db: ## PostgreSQL y Valkey para desarrollo
+	@$(DEV) up -d --wait
+
+build: ## Compila servidor, CLI y web
+	cd frontend && npm run build
+	cd backend && CGO_ENABLED=0 go build -trimpath -o ../bin/zek-server ./cmd/zek-server
+	$(MAKE) cli
+
+cli: ## Compila la CLI en bin/zek
+	cd cli && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=$(VERSION)" -o ../bin/zek ./cmd/zek
+
+image: ## Construye la imagen de producción zek:local
+	docker build -f deploy/Dockerfile -t zek:local .
+
+up: ## Arranca producción (antes: deploy/setup.sh DOMINIO)
+	cd deploy && docker compose up -d --build
+
+test: test-backend test-cli test-frontend ## Todas las pruebas salvo las de extremo a extremo
+
+test-backend: db
+	cd backend && ZEK_TEST_DATABASE_URL='$(TEST_DB)' ZEK_TEST_VALKEY_URL='$(TEST_VALKEY)' go test ./...
+
+test-cli:
+	cd cli && go test ./...
+
+test-frontend:
+	cd frontend && npm test
+
+e2e: image cli ## Pruebas de extremo a extremo contra la imagen de producción
+	deploy/e2e.sh
+
+lint: ## Formato, análisis estático y tipos
+	@test -z "$$(gofmt -l backend cli)" || { gofmt -l backend cli; exit 1; }
+	cd backend && go vet ./... && golangci-lint run
+	cd cli && go vet ./... && golangci-lint run
+	cd frontend && npm run typecheck && npm run lint
+
+sqlc: ## Regenera el código de las consultas SQL
+	cd backend && sqlc generate
+
+vectors: ## Regenera los vectores criptográficos (solo para una versión nueva del protocolo)
+	cd cli && go test ./internal/crypto -update

@@ -103,9 +103,7 @@ const asking = new Map<string, Promise<void>>();
 
 /**
  * Nadie entra en la lista de confianza en silencio: un servidor comprometido
- * podría inventarse a una persona para colar o llevarse una clave. La huella que
- * viaja en el enlace de invitación, que el servidor no ve, evita preguntar por
- * quien invitó.
+ * podría inventarse a una persona para colar o llevarse una clave.
  */
 export async function ensureTrusted(p: Signer, role: TrustRequest['role']): Promise<void> {
   if ((await trustOf(p)) !== 'new') return;
@@ -113,14 +111,23 @@ export async function ensureTrusted(p: Signer, role: TrustRequest['role']): Prom
   if (pending) return pending;
   const ask = (async () => {
     const print = await fingerprint(publicKeys(p), p.username);
-    const { invite, askTrust } = useUi.getState();
-    let choice: 'verified' | 'seen' | null = invite?.anchor === print.replaceAll(' ', '') ? 'verified' : null;
-    choice ??= await new Promise((answer) => askTrust({ role, username: p.username, fingerprint: print, answer }));
+    const choice = await new Promise<'verified' | 'seen' | null>((answer) => useUi.getState().askTrust({ role, username: p.username, fingerprint: print, answer }));
     if (!choice) throw new NotTrustedError(p.username);
     await pinPeople([p], choice === 'verified');
   })().finally(() => asking.delete(p.id));
   asking.set(p.id, ask);
   return ask;
+}
+
+/**
+ * Da por comprobada a la persona que invitó si su clave coincide con la huella
+ * del enlace. Esa parte del enlace no llega nunca al servidor, así que este no
+ * puede hacerse pasar por ella. Devuelve si coincide.
+ */
+export async function pinInviter(inviter: Signer, anchor: string): Promise<boolean> {
+  if ((await fingerprint(publicKeys(inviter), inviter.username)).replaceAll(' ', '') !== anchor) return false;
+  if ((await trustOf(inviter)) !== 'self') await pinPeople([inviter], true);
+  return true;
 }
 
 // ----------------------------------------------------------- Claves de entorno

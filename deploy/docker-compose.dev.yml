@@ -1,0 +1,19 @@
+# Solo las dependencias, para desarrollar en local. Ver «make dev».
+name: zek-dev
+
+services:
+  postgres:
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    environment: { POSTGRES_DB: zek, POSTGRES_USER: zek_migrator, POSTGRES_PASSWORD: dev }
+    ports: ["127.0.0.1:5432:5432"]
+    volumes: [postgres_data:/var/lib/postgresql/data]
+    healthcheck: { test: [CMD, pg_isready, -U, zek_migrator, -h, 127.0.0.1], interval: 2s, retries: 30 }
+
+  valkey:
+    image: valkey/valkey:8-alpine@sha256:082126f460d612af52b7266ca1b20e870a2f03487c680fabd1d6c053f6d2d6b1
+    command: [valkey-server, --save, "", --appendonly, "no"]
+    ports: ["127.0.0.1:6379:6379"]
+    healthcheck: { test: [CMD, valkey-cli, ping], interval: 2s, retries: 30 }
+
+volumes:
+  postgres_data:

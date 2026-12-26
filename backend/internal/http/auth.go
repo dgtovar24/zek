@@ -671,6 +671,8 @@ func (s *Server) inviteLookup(_ http.ResponseWriter, r *http.Request) (any, erro
 				return err
 			}
 			out["invited_by"] = u.DisplayName
+			// Quien acepta la compara con la huella que viajó en el enlace.
+			out["inviter"] = map[string]any{"id": u.ID, "username": u.Username, "enc_public_key": u.EncPublicKey, "sign_public_key": u.SignPublicKey}
 		}
 		_, err = q.GetUserByUsername(r.Context(), i.Username)
 		out["account_exists"] = err == nil

@@ -8,6 +8,7 @@ import {
 } from '../../crypto';
 import { type CreateOptions, createPasskey, type GetOptions, getPasskey } from '../../shared/lib/webauthn';
 import type { Kit } from '../../shared/lib/recoveryKit';
+import { useUi } from '../../stores/ui';
 import { useVault } from '../../stores/vault';
 
 setUnauthorizedHandler(endSession);
@@ -115,7 +116,10 @@ export async function signOut(): Promise<void> {
   await api('POST', '/auth/logout').catch((e: unknown) => {
     if (!(e instanceof ApiError) || e.status !== 401) throw e;
   });
-  endSession();
+  // Cargar de nuevo la página vacía toda la memoria de la pestaña. Con una
+  // invitación a medias no, porque también vive en ella.
+  if (useUi.getState().invite) endSession();
+  else location.replace('/login');
 }
 
 // ------------------------------------------------------------ Cuenta nueva

@@ -634,7 +634,7 @@ func TestInvitationSingleUse(t *testing.T) {
 	token := ana.invite(bob.name, nil)
 	eve := h.person("eve")
 	eve.fails(400, "invalid", "POST", "/auth/register", obj{"token": token, "user": eve.registration()})
-	if v := bob.ok("POST", "/auth/invitations/lookup", obj{"token": token}); v["org_name"] != "Acme" || v["account_exists"] != false {
+	if v := bob.ok("POST", "/auth/invitations/lookup", obj{"token": token}); v["org_name"] != "Acme" || v["account_exists"] != false || v["inviter"].(map[string]any)["username"] != ana.name {
 		t.Fatalf("%v", v)
 	}
 	bob.ok("POST", "/auth/register", obj{"token": token, "user": bob.registration()})

@@ -48,6 +48,8 @@ export const theme: Theme = createTheme({
   },
   shape: { borderRadius: 12 },
   components: {
+    // MUI los dibuja como <h6>, que rompe el orden de los encabezados.
+    MuiTypography: { defaultProps: { variantMapping: { subtitle1: 'p', subtitle2: 'p' } } },
     MuiButton: {
       defaultProps: { disableElevation: true },
       styleOverrides: {
