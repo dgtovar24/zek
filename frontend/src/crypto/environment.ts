@@ -18,7 +18,7 @@ async function envelopeKey(priv: CryptoKey, peer: Bytes, eph: Bytes, recipient: 
 }
 
 export async function sealTo(recipient: Bytes, plaintext: Bytes, info: string, aad: Bytes): Promise<Envelope> {
-  const pair = (await crypto.subtle.generateKey('X25519', false, ['deriveBits']));
+  const pair = await crypto.subtle.generateKey('X25519', false, ['deriveBits']);
   const eph = new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey));
   const k = await envelopeKey(pair.privateKey, recipient, eph, recipient, info);
   return { ephemeralKey: eph, ciphertext: await seal(k, plaintext, aad) };

@@ -1,0 +1,17 @@
+{
+  "comment": "Casos compartidos por el lector de .env de la web y el de la CLI. Ambos deben dar el mismo resultado.",
+  "parse": [
+    {
+      "text": "# comentario\nexport A=uno\nB = dos   # al final\nC=\"con \\\"comillas\\\" y\\nsalto\"\nD='literal \\n $HOME'\nE=\nF=https://x.test/#ancla\nG=a#b\n",
+      "entries": [["A", "uno"], ["B", "dos"], ["C", "con \"comillas\" y\nsalto"], ["D", "literal \\n $HOME"], ["E", ""], ["F", "https://x.test/#ancla"], ["G", "a#b"]],
+      "invalid": []
+    },
+    { "text": "K=\"-----BEGIN-----\nabc\n-----END-----\"\n1MAL=x\nOK=1", "entries": [["K", "-----BEGIN-----\nabc\n-----END-----"], ["OK", "1"]], "invalid": [4] },
+    { "text": "sin igual\nA=\"abierta\nB=2", "entries": [["B", "2"]], "invalid": [1, 2] },
+    { "text": "A=1\r\nA=2\r\n", "entries": [["A", "2"]], "invalid": [] },
+    { "text": "\ufeffA=1\n\n  \t\nB='x' # nota\nC='x' sobra\nD=`tilde`\n", "entries": [["A", "1"], ["B", "x"], ["D", "tilde"]], "invalid": [5] },
+    { "text": "A=\"\\t\\r\\\\ \\q \\$X \\`\"\nB=# vacío\nC= #vacío", "entries": [["A", "\t\r\\ \\q $X `"], ["B", ""], ["C", ""]], "invalid": [] },
+    { "text": "", "entries": [], "invalid": [] }
+  ],
+  "roundtrip": ["", "simple", "con espacios", "it's", "\"dobles\"", "$HOME `x` \\n", "l1\nl2\r\n", " bordes ", "#no", "ñ€", "mezcla ' \" $ \\ `", "a=b,c%d", "{\"json\": [1, 2]}"]
+}
