@@ -43,6 +43,7 @@ type harness struct {
 	ip    int
 }
 
+// La contraseña de zek_app es la de «make dev»: el rol es común a todas las bases.
 func newHarness(t *testing.T) *harness {
 	t.Helper()
 	pg, vk := os.Getenv("ZEK_TEST_DATABASE_URL"), os.Getenv("ZEK_TEST_VALKEY_URL")
@@ -57,11 +58,11 @@ func newHarness(t *testing.T) *harness {
 	must(t, err)
 	u, _ := url.Parse(pg)
 	u.Path = "/" + name
-	must(t, database.Migrate(ctx, u.String(), "app-pass"))
+	must(t, database.Migrate(ctx, u.String(), "dev"))
 	admin, err := pgx.Connect(ctx, u.String())
 	must(t, err)
 	app := *u
-	app.User = url.UserPassword("zek_app", "app-pass")
+	app.User = url.UserPassword("zek_app", "dev")
 	store, err := database.Open(ctx, app.String())
 	must(t, err)
 	c, err := cache.Open(ctx, vk)
