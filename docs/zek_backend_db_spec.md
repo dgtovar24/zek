@@ -46,13 +46,15 @@ Todos tienen límite por IP. Los marcados con † anotan los fallos en la audito
 | `GET /status` | Dice si ya hay un administrador | 60/min |
 | `POST /auth/bootstrap` | Crea la primera cuenta con el token del servidor | 5 cada 15 min |
 | `POST /auth/prelogin` | Sal y parámetros de Argon2id. Inventados y estables si la cuenta no existe | 60/min |
-| `POST /auth/login` † | Comprueba el `AuthSecret`. Abre sesión o pide el segundo factor | 20/min por IP, 10/min por cuenta |
+| `POST /auth/login` † | Comprueba el `AuthSecret`. Abre sesión o pide el segundo factor | 20/min por IP, 10/min por cuenta y espera creciente |
 | `POST /auth/mfa/totp` † | Código TOTP o de respaldo, cada uno una sola vez | 5 cada 5 min por cuenta, 20 cada 15 min por IP |
 | `POST /auth/mfa/passkey/begin`, `/finish` | Passkey como segundo factor | 10 cada 5 min por cuenta |
 | `POST /auth/passkey/begin`, `/finish` | Entrar solo con passkey | 20/min |
 | `POST /auth/recover/begin`, `/finish` † | Recuperación con el Recovery Kit | 5 cada 15 min |
 | `POST /auth/invitations/lookup` | Datos de una invitación | 60 cada 15 min |
 | `POST /auth/register` | Crea la cuenta con una invitación | 60 cada 15 min |
+
+Los límites usan una ventana deslizante exacta. Desde el quinto fallo de contraseña seguido, esa cuenta desde esa IP espera 30 segundos, y el doble cada vez, hasta 15 minutos.
 
 ## Tu cuenta (sesión)
 
