@@ -50,7 +50,8 @@ jobs:
         run: |
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker buildx create --use
-          export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+          SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+          export SOURCE_DATE_EPOCH
           docker buildx build -f deploy/Dockerfile --platform linux/amd64,linux/arm64 \
             --provenance=mode=max --metadata-file image.json \
             --label "org.opencontainers.image.version=${GITHUB_REF_NAME#v}" \
@@ -85,7 +86,7 @@ jobs:
             *) kind=--latest
                docker buildx imagetools create -t "$IMAGE:latest" "$IMAGE@$DIGEST" ;;
           esac
-          printf 'Imagen: `%s@%s`\n\nCómo comprobar las firmas: docs/verificar.md\n' "$IMAGE" "$DIGEST" > notes.md
+          printf 'Imagen: %s@%s\n\nCómo comprobar las firmas: docs/verificar.md\n' "$IMAGE" "$DIGEST" > notes.md
           gh release create "$GITHUB_REF_NAME" release/* --verify-tag "$kind" --generate-notes --notes-file notes.md
         env:
           GH_TOKEN: ${{ github.token }}

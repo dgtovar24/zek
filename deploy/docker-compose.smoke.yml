@@ -1,0 +1,6 @@
+# Los puertos de la prueba, para no chocar con lo que ya haya en 80 y 443.
+services:
+  caddy:
+    ports: !override
+      - "127.0.0.1:8480:80"
+      - "127.0.0.1:8443:443"

@@ -22,7 +22,7 @@ jobs:
       ZEK_SERVER: ${location.origin}
       ZEK_TOKEN: \${{ secrets.ZEK_TOKEN }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - run: |
           curl -fsSL https://github.com/dgtovar24/zek/releases/latest/download/zek_linux_amd64.tar.gz | tar -xz zek
           sudo install -m 0755 zek /usr/local/bin/zek

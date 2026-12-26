@@ -50,7 +50,7 @@ test-frontend:
 e2e: image cli ## Pruebas de extremo a extremo contra la imagen de producción
 	deploy/e2e.sh
 
-smoke: image ## Comprueba el despliegue completo con Caddy (puertos 80 y 443)
+smoke: image ## Comprueba el despliegue completo con Caddy
 	deploy/smoke.sh
 
 lint: ## Formato, análisis estático y tipos

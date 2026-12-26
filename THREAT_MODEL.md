@@ -1,0 +1,102 @@
+# Modelo de amenazas
+
+Qué protege Zek, frente a quién y dónde acaba esa protección. Los formatos exactos están en el [protocolo criptográfico](docs/zek_crypto_protocol.md).
+
+## Qué se protege
+
+1. **Los secretos:** nombre, valor, etiquetas y comentario. El servidor nunca los ve.
+2. **Las claves:** contraseña maestra, MasterKey, claves privadas, claves de entorno, Recovery Kit y la última parte de los Service Tokens. Nunca salen del cliente en claro.
+3. **La integridad:** que nadie cambie, mezcle ni retroceda secretos sin que se note.
+4. **El rastro:** quién hizo qué y cuándo.
+
+## Lo que el servidor sí sabe
+
+Conviene tenerlo presente al poner nombres:
+
+- Nombres de usuario, organizaciones, proyectos, entornos y Service Tokens, y las descripciones de los proyectos.
+- Quién tiene acceso a qué, cuándo entra cada persona, desde qué IP y con qué navegador.
+- Cuántos secretos hay, cuánto ocupan, cuántas versiones tienen y cuándo cambian.
+
+## Frente a quién
+
+### Alguien roba la base de datos o una copia
+
+No puede leer ningún secreto. Puede probar contraseñas sin límite contra cada cuenta: cada intento cuesta una derivación de Argon2id con 64 MiB, así que una contraseña larga resiste y una débil no. Por eso la web mide la contraseña al elegirla y no acepta una débil.
+
+Los secretos TOTP están cifrados con `server_secret`, que no está en la base de datos. Las sesiones y los tokens se guardan solo como resumen.
+
+### Alguien controla el servidor
+
+Es la hipótesis de partida. Sigue sin poder leer lo guardado, y esto es lo que pasa si hace trampas:
+
+| Intento | Qué lo impide |
+| --- | --- |
+| Copiar un secreto de `dev` a `prod`, o cambiarlo de versión | El AAD ata cada bloque a su sitio y a su versión |
+| Darte una clave de entorno suya para que cifres con ella | Cada clave va firmada por quien da acceso, y esa persona tiene que estar en tus huellas confirmadas |
+| Cambiar la clave pública de alguien | La huella fijada, firmada por ti, deja de coincidir: Zek se detiene y avisa |
+| Presentarse como un compañero nuevo | Hay que confirmar la huella a mano. Quien entra por invitación comprueba la de quien le invitó, que viaja en el propio enlace, en la parte que el navegador no envía |
+| Devolver una versión antigua | El cliente recuerda la última vista: la web con la pestaña abierta, la CLI en disco |
+| Rebajar Argon2id para adivinar la contraseña | El cliente rechaza parámetros por debajo del mínimo |
+| Colarse en la recuperación por quórum | La clave pública y el número de custodios van firmados por quien la creó |
+
+Lo que **sí** puede hacer:
+
+- **Servir una página web modificada** que robe la contraseña al escribirla. Es el límite de cualquier aplicación cifrada que se carga desde un servidor. La CLI no lo tiene: se instala aparte y va firmada. Para lo más delicado, usa la CLI.
+- Negarse a funcionar, borrar datos o esconder que existe una versión nueva a quien nunca la ha visto.
+- Cambiar entre sí los nombres de los entornos, porque no van cifrados. La clave de cada uno sigue siendo la suya y la huella de quien la firmó también, pero alguien podría creer que mira `dev` y mirar `prod`.
+- Ver el `AuthSecret` cuando alguien inicia sesión y probar contraseñas contra él, al mismo coste que con la base de datos.
+
+### Alguien ataca desde la red
+
+TLS 1.3 obligatorio, sin excepciones en la CLI. Cookies `__Host-`, `HttpOnly` y `SameSite=Strict`, más `Sec-Fetch-Site` y un token por sesión contra CSRF. Límites por IP y por cuenta. Un usuario que no existe responde igual y tarda lo mismo que uno que sí.
+
+### Alguien consigue ejecutar código en la página (XSS)
+
+Sería grave: con la bóveda abierta podría leer lo que ve la persona. La CSP solo permite código del propio servidor, sin `unsafe-inline` ni `unsafe-eval`, y solo permite conexiones a él, de modo que no podría enviar nada fuera directamente. `wasm-unsafe-eval` se limita al proceso aparte que calcula Argon2id. Las claves están en `CryptoKey` no extraíbles siempre que se puede y nada se guarda en el navegador. No se carga nada de terceros.
+
+### Alguien usa tu equipo
+
+- **Un rato con el navegador abierto:** el bloqueo automático borra las claves de la memoria, por defecto a los 15 minutos. Lo copiado se borra del portapapeles, por defecto a los 30 segundos.
+- **Con tu usuario del sistema:** puede usar la sesión de la CLI, igual que puede leer tus claves SSH. Ciérrala con `zek logout` o revócala desde la web.
+- **Con programas maliciosos instalados o como administrador:** Zek no puede protegerte.
+
+### Alguien de dentro
+
+- **Sin acceso a un entorno:** no tiene su clave. No depende de que el servidor le diga que no.
+- **Que deja el equipo:** al revocarle se rota la clave y se vuelve a cifrar todo. Lo que ya leyó, lo sabe: Zek muestra la lista de secretos que conviene cambiar en su origen.
+- **Que administra la organización:** puede gestionar cualquier proyecto, pero no descifra un entorno hasta que alguien con la clave se la da. Queda en la auditoría.
+- **Que puede escribir secretos:** puede influir en los programas que los reciben, porque algunas variables de entorno cambian su comportamiento (`NODE_OPTIONS`, `LD_PRELOAD`). Da permiso de escritura con la misma prudencia que acceso al código.
+
+### Alguien altera el registro
+
+Zek solo puede añadir entradas, no cambiarlas, y cada una encadena la anterior. `verify-audit-chain` detecta cambios, huecos y borrados. Quien controle la base de datos por completo podría recalcular toda la cadena: solo se detecta si guardas las cabeceras en otro sitio. Cómo hacerlo está en [operación](docs/operacion.md#auditoría).
+
+### Alguien ataca el proyecto
+
+Dependencias fijadas y sin scripts de instalación, imágenes y acciones fijadas por contenido, análisis en cada cambio y una vez por semana, y [versiones firmadas](docs/verificar.md) con su lista de componentes. La imagen no lleva shell ni gestor de paquetes.
+
+## STRIDE
+
+| Categoría | Ejemplo | Mitigación |
+| --- | --- | --- |
+| Suplantación | Entrar como otra persona | Argon2id, passkeys o TOTP, límites de intentos, huellas confirmadas |
+| Manipulación | Mover un secreto entre entornos | AES-256-GCM con AAD, claves de entorno firmadas |
+| Repudio | «Yo no borré eso» | Auditoría encadenada con actor, origen e IP |
+| Divulgación | Robo de una copia | Cifrado de extremo a extremo, una clave por entorno |
+| Denegación | Saturar el servidor | Límites por IP, cuenta y token, tamaños máximos, memoria acotada en Valkey |
+| Elevación | Un lector que escribe | Rol comprobado en cada petición, RLS, `zek_app` sin permisos sobre el esquema, contenedores sin privilegios |
+
+## Riesgos aceptados
+
+Decisiones tomadas a sabiendas. Si alguna no te vale, tenla en cuenta antes de desplegar.
+
+1. **La página la sirve el mismo servidor en el que no se confía.** Ver arriba. Un paso futuro sería una extensión o una aplicación de escritorio.
+2. **El `AuthSecret` llega al servidor** dentro de TLS. OPAQUE lo evitaría y está previsto para una versión 2 del protocolo.
+3. **El límite de intentos por cuenta permite molestar.** Quien conozca un nombre de usuario puede agotarlo y retrasar su entrada un minuto. Sin él, un ataque repartido entre muchas IP no tendría freno.
+4. **Las sesiones guardan la IP y el navegador en claro**, para que cada persona reconozca las suyas y pueda cerrarlas.
+5. **Borrar un secreto lo borra de verdad**, con su historial. Queda constancia en la auditoría, pero no se puede recuperar.
+6. **La memoria no se puede limpiar del todo.** JavaScript y las cadenas de Go no permiten sobrescribir cada copia. Zek borra lo que controla, desactiva los volcados de memoria de la CLI y acorta el tiempo que las claves están abiertas.
+7. **El portapapeles se borra a ciegas si el navegador no deja leerlo.** Puede llevarse algo que copiaste después.
+8. **Valkey no guarda nada en disco.** Si se reinicia, hay que volver a iniciar sesión y se olvidan los límites en curso.
+9. **`zek_migrator` es superusuario de su PostgreSQL**, pero solo existe en el contenedor que migra y termina. El servidor nunca recibe su contraseña.
+10. **Sin tercero de confianza, sin red de seguridad:** quien pierda la contraseña y el Recovery Kit pierde sus claves. La recuperación por quórum cubre a la organización, no a la persona.

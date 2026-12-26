@@ -1,6 +1,6 @@
 #!/bin/sh
 # Comprueba el despliegue de producción completo, con Caddy y su propia CA:
-# TLS, cabeceras, aislamiento de red y auditoría. Usa los puertos 80 y 443.
+# TLS, cabeceras, aislamiento de red y auditoría.
 # Necesita la imagen zek:local (make image).
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -8,11 +8,13 @@ work=$root/deploy/.smoke # contraseñas propias, aparte de las de producción
 domain=zek.test
 
 mkdir -p "$work"
-cp "$root"/deploy/docker-compose.yml "$root"/deploy/Caddyfile "$root"/deploy/setup.sh "$work"
+cp "$root"/deploy/docker-compose.yml "$root"/deploy/docker-compose.smoke.yml "$root"/deploy/Caddyfile "$root"/deploy/setup.sh "$work"
 [ -e "$work/.env" ] || "$work/setup.sh" "$domain" > /dev/null
 export ZEK_SUBNET=172.30.233.0/28 ZEK_TLS=internal
 
-compose() { docker compose --project-directory "$work" -p zek-smoke -f "$work/docker-compose.yml" "$@"; }
+compose() {
+  docker compose --project-directory "$work" -p zek-smoke -f "$work/docker-compose.yml" -f "$work/docker-compose.smoke.yml" "$@"
+}
 stop() {
   status=$?
   [ "$status" -eq 0 ] || compose logs --tail 40 || true
@@ -26,7 +28,7 @@ ok() { echo "✓ $1"; }
 fail() { echo "✗ $1" >&2; exit 1; }
 web() {
   curl --silent --show-error --noproxy '*' --cacert "$work/ca.crt" \
-    --resolve "$domain:80:127.0.0.1" --resolve "$domain:443:127.0.0.1" "$@"
+    --connect-to "$domain:80:127.0.0.1:8480" --connect-to "$domain:443:127.0.0.1:8443" "$@"
 }
 
 compose up --detach --no-build --quiet-pull --wait zek caddy postgres valkey
