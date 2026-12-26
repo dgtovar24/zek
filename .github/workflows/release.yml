@@ -1,0 +1,91 @@
+name: Publicar versión
+
+# Al subir una etiqueta vX.Y.Z: pasa todas las pruebas, compila la CLI y la
+# imagen, las firma con Sigstore (sin claves que guardar) y crea la versión.
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+
+env:
+  GOTOOLCHAIN: local
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    needs: ci
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write # crear la versión
+      packages: write # subir la imagen
+      id-token: write # identidad con la que firma Sigstore
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}
+      # Trivy 0.77.0, fijada por contenido.
+      TRIVY: ghcr.io/aquasecurity/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: cli/go.mod
+          cache: false # nada de otras ejecuciones entra en lo que se publica
+
+      - name: Cosign
+        run: go install github.com/sigstore/cosign/v3/cmd/cosign@v3.1.7
+
+      - name: CLI
+        run: cli/release.sh "${GITHUB_REF_NAME#v}"
+
+      - name: Imagen
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx create --use
+          export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+          docker buildx build -f deploy/Dockerfile --platform linux/amd64,linux/arm64 \
+            --provenance=mode=max --metadata-file image.json \
+            --label "org.opencontainers.image.version=${GITHUB_REF_NAME#v}" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --output "type=image,name=$IMAGE:${GITHUB_REF_NAME#v},push=true,rewrite-timestamp=true" .
+          echo "DIGEST=$(jq -r '."containerimage.digest"' image.json)" >> "$GITHUB_ENV"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Listas de componentes (SBOM CycloneDX)
+        run: |
+          docker run --rm -v "$PWD:/src" -v "$HOME/.docker/config.json:/root/.docker/config.json:ro" \
+            "$TRIVY" image --no-progress --format cyclonedx --output /src/release/zek_image.cdx.json "$IMAGE@$DIGEST"
+          docker run --rm -v "$PWD:/src" \
+            "$TRIVY" fs --no-progress --format cyclonedx --output /src/release/zek_cli.cdx.json /src/cli
+          docker run --rm -v "$PWD:/src" \
+            "$TRIVY" fs --no-progress --format cyclonedx --output /src/release/zek_web.cdx.json /src/frontend
+
+      - name: Firmas
+        run: |
+          cosign sign --yes "$IMAGE@$DIGEST"
+          cosign attest --yes --type cyclonedx --predicate release/zek_image.cdx.json "$IMAGE@$DIGEST"
+          sudo chown -R "$USER" release
+          cd release
+          sha256sum zek_* > SHA256SUMS
+          cosign sign-blob --yes --bundle SHA256SUMS.sigstore.json SHA256SUMS
+
+      - name: Versión
+        run: |
+          case $GITHUB_REF_NAME in
+            *-*) kind=--prerelease ;;
+            *) kind=--latest
+               docker buildx imagetools create -t "$IMAGE:latest" "$IMAGE@$DIGEST" ;;
+          esac
+          printf 'Imagen: `%s@%s`\n\nCómo comprobar las firmas: docs/verificar.md\n' "$IMAGE" "$DIGEST" > notes.md
+          gh release create "$GITHUB_REF_NAME" release/* --verify-tag "$kind" --generate-notes --notes-file notes.md
+        env:
+          GH_TOKEN: ${{ github.token }}

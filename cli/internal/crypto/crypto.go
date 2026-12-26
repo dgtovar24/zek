@@ -409,7 +409,9 @@ func ParseRecoveryKey(s string) ([]byte, error) {
 	s = strings.ToUpper(strings.NewReplacer("-", "", " ", "", "\n", "", "\r", "").Replace(s))
 	s = strings.TrimPrefix(s, "ZEKRK")
 	if len(s) == 56 {
-		if key, err := b32.DecodeString(s[:52]); err == nil && subtle.ConstantTimeCompare([]byte(recoveryChecksum(key)), []byte(s[52:])) == 1 {
+		// Se compara el texto entero: el último carácter lleva bits de relleno que
+		// el decodificador ignora.
+		if key, err := b32.DecodeString(s[:52]); err == nil && subtle.ConstantTimeCompare([]byte(b32.EncodeToString(key)+recoveryChecksum(key)), []byte(s)) == 1 {
 			return key, nil
 		}
 	}

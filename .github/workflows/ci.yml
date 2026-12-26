@@ -1,0 +1,153 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call: # release.yml no publica nada que no haya pasado por aquí
+  schedule:
+    - cron: "17 5 * * 1" # vulnerabilidades nuevas aunque el código no cambie
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  GOTOOLCHAIN: local # la versión de go.mod, sin descargar otra
+
+jobs:
+  go:
+    name: Go (${{ matrix.module }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        module: [backend, cli]
+    defaults:
+      run:
+        working-directory: ${{ matrix.module }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: ${{ matrix.module }}/go.mod
+          cache-dependency-path: ${{ matrix.module }}/go.sum
+      - name: Dependencias bloqueadas
+        run: go mod verify && go mod tidy -diff
+      - name: Formato
+        run: test -z "$(gofmt -l .)" || { gofmt -d .; exit 1; }
+      - name: go vet
+        run: go vet ./...
+      - name: go vet en Windows y macOS
+        if: matrix.module == 'cli'
+        run: |
+          GOOS=windows go vet ./...
+          GOOS=darwin go vet ./...
+      - name: Pruebas
+        if: matrix.module == 'cli'
+        run: go test -race ./...
+      - name: Pruebas con PostgreSQL y Valkey
+        if: matrix.module == 'backend'
+        working-directory: .
+        run: GOFLAGS=-race make test-backend
+      - name: golangci-lint
+        run: go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0 run
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - name: Vulnerabilidades y firmas de los paquetes
+        run: |
+          npm audit --omit=dev --audit-level=moderate
+          npm audit signatures
+
+  e2e:
+    name: Imagen de producción
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: cli/go.mod
+          cache-dependency-path: cli/go.sum
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+        working-directory: frontend
+      - run: make image cli
+      - name: Pruebas de extremo a extremo
+        run: deploy/e2e.sh
+        env:
+          ZEK_E2E_CHANNEL: chrome # viene instalado en el equipo de GitHub
+      - name: Despliegue completo con Caddy
+        run: deploy/smoke.sh
+      - name: Vulnerabilidades de la imagen
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock:ro \
+            "$TRIVY" image --no-progress --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed --scanners vuln,secret zek:local
+        env: &trivy
+          # Trivy 0.77.0, fijada por contenido.
+          TRIVY: ghcr.io/aquasecurity/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: playwright
+          path: |
+            frontend/playwright-report
+            frontend/test-results
+            deploy/.e2e/zek.log
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
+
+  repo:
+    name: Secretos y configuración
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # Gitleaks revisa toda la historia
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: cli/go.mod
+          cache: false
+      - name: Gitleaks
+        run: go run github.com/zricethezav/gitleaks/v8@v8.30.1 git --redact --verbose
+      - name: actionlint
+        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+      - name: Dockerfile
+        run: docker run --rm -v "$PWD:/src:ro" "$TRIVY" config --exit-code 1 --severity HIGH,CRITICAL /src/deploy
+        env: *trivy

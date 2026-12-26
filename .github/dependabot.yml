@@ -1,0 +1,25 @@
+version: 2
+
+# Una vez por semana y agrupado: menos ruido y una sola revisión.
+updates:
+  - package-ecosystem: gomod
+    directories: [/backend, /cli]
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 } # deja tiempo a que se detecte un paquete malicioso
+    groups: { go: { patterns: ["*"] } }
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    groups: { npm: { patterns: ["*"] } }
+  - package-ecosystem: docker
+    directory: /deploy
+    schedule: { interval: weekly }
+  - package-ecosystem: docker-compose
+    directory: /deploy
+    schedule: { interval: weekly }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    groups: { actions: { patterns: ["*"] } }

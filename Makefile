@@ -1,4 +1,4 @@
-.PHONY: help dev db build cli image e2e test test-backend test-cli test-frontend lint sqlc vectors up
+.PHONY: help dev db build cli release-cli image up test test-backend test-cli test-frontend e2e smoke lint sqlc vectors
 
 DEV := docker compose -f deploy/docker-compose.dev.yml
 TEST_DB := postgres://zek_migrator:dev@127.0.0.1:5432/zek?sslmode=disable
@@ -27,6 +27,9 @@ build: ## Compila servidor, CLI y web
 cli: ## Compila la CLI en bin/zek
 	cd cli && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=$(VERSION)" -o ../bin/zek ./cmd/zek
 
+release-cli: ## Paquetes de la CLI para todas las plataformas en release/
+	cli/release.sh $(VERSION)
+
 image: ## Construye la imagen de producción zek:local
 	docker build -f deploy/Dockerfile -t zek:local .
 
@@ -46,6 +49,9 @@ test-frontend:
 
 e2e: image cli ## Pruebas de extremo a extremo contra la imagen de producción
 	deploy/e2e.sh
+
+smoke: image ## Comprueba el despliegue completo con Caddy (puertos 80 y 443)
+	deploy/smoke.sh
 
 lint: ## Formato, análisis estático y tipos
 	@test -z "$$(gofmt -l backend cli)" || { gofmt -l backend cli; exit 1; }

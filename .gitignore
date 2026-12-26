@@ -1,6 +1,7 @@
 node_modules/
 dist/
 bin/
+/release/
 .env
 .env.*
 !.env.example
@@ -11,3 +12,4 @@ test-results/
 /deploy/secrets/
 /deploy/certs/
 /deploy/.e2e/
+/deploy/.smoke/

@@ -17,6 +17,7 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags=
 
 # Solo el binario y la web: sin shell, sin gestor de paquetes y sin root.
 FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
+LABEL org.opencontainers.image.source="https://github.com/dgtovar24/zek" org.opencontainers.image.title="Zek"
 COPY --from=server /zek-server /zek-server
 COPY --from=web /src/dist /web
 USER 65532:65532

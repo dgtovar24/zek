@@ -5,6 +5,7 @@ import (
 	"crypto/ecdh"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"flag"
 	"os"
 	"strings"
@@ -221,14 +222,14 @@ func TestSecretIsBoundToItsContext(t *testing.T) {
 	}
 	for name, f := range cases {
 		x, i, v := f()
-		if _, err := x.OpenSecret(key, ct, i, v); err != ErrIntegrity {
+		if _, err := x.OpenSecret(key, ct, i, v); !errors.Is(err, ErrIntegrity) {
 			t.Errorf("%s: el cambio pasó inadvertido", name)
 		}
 	}
 	for i := range ct {
 		bad := bytes.Clone(ct)
 		bad[i] ^= 1
-		if _, err := r.OpenSecret(key, bad, id, 5); err != ErrIntegrity {
+		if _, err := r.OpenSecret(key, bad, id, 5); !errors.Is(err, ErrIntegrity) {
 			t.Fatalf("byte %d alterado sin detectar", i)
 		}
 	}

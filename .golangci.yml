@@ -7,7 +7,6 @@ linters:
     - copyloopvar
     - errorlint
     - gosec
-    - misspell
     - nolintlint
     - revive
     - rowserrcheck
@@ -15,6 +14,8 @@ linters:
     - unconvert
     - usestdlibvars
   settings:
+    gosec:
+      excludes: [G304, G703] # las rutas las elige quien despliega o usa la CLI
     errcheck:
       exclude-functions:
         - fmt.Fprint(os.Stderr)
@@ -38,3 +39,7 @@ linters:
     rules:
       - path: _test\.go
         linters: [gosec, errcheck, bodyclose]
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

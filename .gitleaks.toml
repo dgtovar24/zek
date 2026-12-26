@@ -1,0 +1,18 @@
+# Reglas de Gitleaks más las excepciones de Zek: claves de ejemplo, públicas a
+# propósito, que no abren nada.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Vectores criptográficos compartidos entre la web y la CLI"
+paths = ['''^docs/crypto-vectors/''']
+
+[[allowlists]]
+description = "Clave del servidor de desarrollo: «desarrollo-local-no-usar-en-prod»"
+regexTarget = "line"
+regexes = ['''ZGVzYXJyb2xsby1sb2NhbC1uby11c2FyLWVuLXByb2Q=''']
+
+[[allowlists]]
+description = "Service Token de las pruebas: «secreto-de-prueba-secreto-de-pru»"
+regexTarget = "line"
+regexes = ['''c2VjcmV0by1kZS1wcnVlYmEtc2VjcmV0by1kZS1wcnU''']

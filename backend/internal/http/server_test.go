@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -258,7 +259,7 @@ func TestBootstrap(t *testing.T) {
 	ana.ok("POST", "/auth/bootstrap", obj{"token": token, "org_name": "Acme", "user": ana.registration()})
 	eve := h.person("eve")
 	eve.fails(403, "bad_bootstrap", "POST", "/auth/bootstrap", obj{"token": token, "org_name": "X", "user": eve.registration()})
-	if _, err := h.s.NewBootstrapToken(t.Context()); err != ErrInitialized {
+	if _, err := h.s.NewBootstrapToken(t.Context()); !errors.Is(err, ErrInitialized) {
 		t.Fatalf("se generó otro token con usuarios: %v", err)
 	}
 	eve.fails(404, "bad_invitation", "POST", "/auth/register", obj{"token": "nada", "user": eve.registration()})

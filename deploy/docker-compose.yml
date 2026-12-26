@@ -12,7 +12,7 @@ x-hardened: &hardened
 
 x-zek: &zek
   <<: *hardened
-  image: zek:local
+  image: ${ZEK_IMAGE:-zek:local} # la publicada, o la que construyas aquí
   build:
     context: ..
     dockerfile: deploy/Dockerfile

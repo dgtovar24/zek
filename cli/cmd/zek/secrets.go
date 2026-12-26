@@ -289,7 +289,7 @@ estándar con -) y las guarda de una vez. Antes enseña qué va a cambiar.`,
 func readEnv(file string) ([]dotenv.Entry, error) {
 	in := os.Stdin
 	if file != "-" {
-		f, err := os.Open(file) //nolint:gosec // lo elige la persona
+		f, err := os.Open(file)
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil, fmt.Errorf("no existe el archivo %s", file)
 		} else if err != nil {

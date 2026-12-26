@@ -333,5 +333,3 @@ func (s *Server) projectTx(r *http.Request, fn func(q *db.Queries, o *orgCtx, a 
 		return fn(q, o, a)
 	})
 }
-
-func ptr[T any](v T) *T { return &v }
