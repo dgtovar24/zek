@@ -26,6 +26,7 @@ type app struct {
 	store  *keyring.Store
 	dir    string
 	tty    *terminal
+	agent  string // se añade a la versión en el User-Agent, que queda en la auditoría
 }
 
 func newApp() *app {
@@ -123,7 +124,7 @@ func (a *app) resolve(p *project) (err error) {
 }
 
 func (a *app) client(bearer string) (*client.Client, error) {
-	return client.New(a.server, a.caCert, bearer, version)
+	return client.New(a.server, a.caCert, bearer, version+a.agent)
 }
 
 // unlock abre la bóveda con la sesión guardada.

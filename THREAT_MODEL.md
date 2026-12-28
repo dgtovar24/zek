@@ -67,6 +67,12 @@ Sería grave: con la bóveda abierta podría leer lo que ve la persona. La CSP s
 - **Con tu usuario del sistema:** puede usar la sesión de la CLI, igual que puede leer tus claves SSH. Ciérrala con `zek logout` o revócala desde la web.
 - **Con programas maliciosos instalados o como administrador:** Zek no puede protegerte.
 
+### Un agente de IA en tu equipo
+
+`zek mcp` le da los nombres de los secretos y nada más: ni valores, ni comentarios, ni etiquetas. Los nombres que no son de variable de entorno se omiten, para que nadie los use para darle instrucciones.
+
+Eso **no** impide que lea los valores por otro camino. Si puede ejecutar órdenes con tu usuario, puede lanzar `zek run -- env` o `zek secrets get`, igual que tú. Cómo reducir ese riesgo está en [agentes de IA](docs/mcp.md#lo-que-no-impide).
+
 ### Alguien de dentro
 
 - **Sin acceso a un entorno:** no tiene su clave. No depende de que el servidor le diga que no.

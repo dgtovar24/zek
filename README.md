@@ -73,6 +73,7 @@ En CI/CD se usa un Service Token en lugar de tu cuenta: [plantillas para GitHub 
 | [Operación](docs/operacion.md) | Certificados, copias, actualizaciones, auditoría y problemas habituales |
 | [CI/CD](docs/ci.md) | Usar Zek en GitHub Actions, GitLab CI y Docker |
 | [Kubernetes](docs/kubernetes.md) | Instalar y usar el operador |
+| [Agentes de IA](docs/mcp.md) | Servidor MCP que enseña los nombres de los secretos, sin sus valores |
 | [CLI](docs/zek_cli_spec.md) | Todos los comandos, variables y decisiones de seguridad |
 | [Modelo de amenazas](THREAT_MODEL.md) | De qué protege Zek y de qué no |
 | [Protocolo criptográfico](docs/zek_crypto_protocol.md) | Claves, formatos y qué se firma |
