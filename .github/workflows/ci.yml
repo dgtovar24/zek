@@ -101,7 +101,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-26]
+        # Con chip de Apple se prueba al publicar: GitHub tarda en dar esos equipos
+        # y a veces cancela el trabajo sin empezarlo.
+        os: [ubuntu-24.04, macos-15-intel]
     defaults:
       run:
         working-directory: landing
@@ -165,6 +167,12 @@ jobs:
         run: deploy/e2e.sh
         env:
           ZEK_E2E_CHANNEL: chrome # viene instalado en el equipo de GitHub
+      - name: Actualizar un servidor con datos
+        run: docker pull --quiet "$ZEK_E2E_FROM" && deploy/e2e.sh
+        env:
+          ZEK_E2E_CHANNEL: chrome
+          # La primera versión publicada, que es la más antigua que se admite.
+          ZEK_E2E_FROM: ghcr.io/dgtovar24/zek:1.0.0@sha256:c2f1672199b64671afff4b78a2d448fb593336122b2a5de995aaea5e46bfa71b
       - name: Despliegue completo con Caddy
         run: deploy/smoke.sh
       - name: Vulnerabilidades de la imagen

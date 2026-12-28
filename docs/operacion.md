@@ -84,6 +84,8 @@ docker compose up -d --build
 
 Las migraciones se aplican solas antes de arrancar el servidor. Haz antes una copia: no se deshacen solas. Para usar la imagen publicada en lugar de construirla, mira [verificar una versión](verificar.md#imagen).
 
+Actualiza a la vez la CLI de cada persona, la de tu CI/CD y el resto de programas que usen Zek. Si una versión no es compatible con la otra, no trabajan a medias: se detienen y dicen cuál hay que actualizar. La CLI 1.0.0 no funciona con un servidor 1.1.0, ni al revés.
+
 ## Auditoría
 
 Cada acción queda en un registro encadenado: cada entrada incluye el resumen de la anterior. Para comprobar que nadie lo tocó desde la base de datos:

@@ -71,7 +71,10 @@ func startAgent(t *testing.T, allowed ...string) *agent {
 			reply(w, client.Secrets{KeyVersion: 1, Secrets: list, Wrap: client.Wrap{KeyVersion: 1, EphemeralKey: wrapped.EphemeralKey, Ciphertext: wrapped.Ciphertext, Signature: sig, Signer: g.signer}})
 		})
 	}
-	srv := httptest.NewServer(mux)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Zek-Api", "2")
+		mux.ServeHTTP(w, r)
+	}))
 	t.Cleanup(srv.Close)
 
 	for _, k := range []string{"ZEK_SERVER", "ZEK_TOKEN", "ZEK_TOKEN_FILE"} {
@@ -207,6 +210,7 @@ func TestAgentWithServiceToken(t *testing.T) {
 			t.Fatal(err)
 		}
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("X-Zek-Api", "2")
 			_ = json.NewEncoder(w).Encode(args{"org_id": ref.Org, "project_id": ref.Project, "environment_id": ref.Env, "environment_slug": "dev", "key_version": 1, "wrap_key_version": 1,
 				"wrapped_key": g.app.token.SealEnvKey(key, ref), "secrets": []client.Secret{{ID: id, Version: 1, Ciphertext: ct}}})
 		}))

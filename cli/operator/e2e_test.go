@@ -211,6 +211,7 @@ func (z *admin) ok(method, path string, in any) map[string]any {
 	req := must(http.NewRequest(method, z.server+"/api/v1"+path, bytes.NewReader(must(json.Marshal(in)))))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Zek-Client", "cli")
+	req.Header.Set("X-Zek-Api", "2")
 	if z.session != "" {
 		req.Header.Set("Authorization", "Bearer "+z.session)
 	}

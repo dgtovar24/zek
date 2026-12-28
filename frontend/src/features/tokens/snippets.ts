@@ -1,8 +1,13 @@
+import { version } from '../../../package.json';
+
+// La CLI y el servidor deben ser de la misma versión.
+const cli = `https://github.com/dgtovar24/zek/releases/download/v${version}/zek_linux_amd64.tar.gz`;
+
 /** Comandos listos para copiar. Ninguno lleva credenciales. */
 export const install = {
-  linux: `curl -fsSL https://github.com/dgtovar24/zek/releases/latest/download/zek_linux_amd64.tar.gz | tar -xz zek
+  linux: `curl -fsSL ${cli} | tar -xz zek
 sudo install -m 0755 zek /usr/local/bin/zek`,
-  go: 'go install github.com/dgtovar24/zek/cli/cmd/zek@latest',
+  go: `go install github.com/dgtovar24/zek/cli/cmd/zek@v${version}`,
 };
 
 export const login = () => `zek login ${location.origin}`;
@@ -24,7 +29,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: |
-          curl -fsSL https://github.com/dgtovar24/zek/releases/latest/download/zek_linux_amd64.tar.gz | tar -xz zek
+          curl -fsSL ${cli} | tar -xz zek
           sudo install -m 0755 zek /usr/local/bin/zek
       - run: zek run -- ./deploy.sh`;
 
@@ -35,13 +40,13 @@ deploy:
     ZEK_SERVER: ${location.origin}
   before_script:
     - apt-get update && apt-get install -y ca-certificates curl
-    - curl -fsSL https://github.com/dgtovar24/zek/releases/latest/download/zek_linux_amd64.tar.gz | tar -xz -C /usr/local/bin zek
+    - curl -fsSL ${cli} | tar -xz -C /usr/local/bin zek
   script:
     - zek run -- ./deploy.sh`;
 
 export const docker = () => `# Dockerfile: la imagen lleva la CLI, nunca los secretos.
 FROM node:24-slim
-ADD https://github.com/dgtovar24/zek/releases/latest/download/zek_linux_amd64.tar.gz /tmp/zek.tgz
+ADD ${cli} /tmp/zek.tgz
 RUN tar -xzf /tmp/zek.tgz -C /usr/local/bin zek && rm /tmp/zek.tgz
 WORKDIR /app
 COPY . .

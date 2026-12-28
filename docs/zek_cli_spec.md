@@ -91,6 +91,8 @@ Se guarda la sesión y la MasterKey, nunca la contraseña. La MasterKey solo abr
 
 **El servidor no puede retroceder.** En `versions.json` se anota la versión más alta vista de cada secreto. Si el servidor devuelve otra anterior, la orden falla. Tras restaurar una copia de seguridad hay que borrar ese archivo a mano.
 
+**No trabaja a medias con otra versión.** Cliente y servidor se dicen su versión de la API en la cabecera `X-Zek-Api`. Si el servidor es más antiguo, la CLI se detiene en la primera respuesta. Si lo es la CLI, el servidor no la atiende. Así no anuncia, por ejemplo, que algo va a la papelera cuando un servidor sin papelera lo está borrando.
+
 **Sin rastro en disco.** `zek run` no escribe archivos. La CLI desactiva los volcados de memoria (`RLIMIT_CORE=0`) y, en Linux, impide que otros procesos del mismo usuario lean su memoria (`PR_SET_DUMPABLE=0`). Sobrescribe las claves al terminar. El programa que lanza no hereda ninguna de esas protecciones: el entorno de un proceso lo puede leer cualquier otro del mismo usuario.
 
 **Lo que viene del servidor se limpia** antes de mostrarlo, para que un nombre no pueda incluir códigos de control de la terminal.

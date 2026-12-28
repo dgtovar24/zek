@@ -114,6 +114,7 @@ func (z *zek) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	z.mu.Lock()
 	defer z.mu.Unlock()
 	z.asks++
+	w.Header().Set("X-Zek-Api", "2")
 	if r.URL.Path != "/api/v1/token/environment" || r.Header.Get("Authorization") != "Bearer "+z.token.Bearer() {
 		z.t.Errorf("petición inesperada: %s", r.URL.Path) // incluida la wrap_key en la cabecera
 	}
