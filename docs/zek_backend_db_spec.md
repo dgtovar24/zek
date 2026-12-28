@@ -172,6 +172,8 @@ Quien administra la organización cuenta como Admin en todos los proyectos. **Te
 
 `GET /token/environment` devuelve la clave tal como se envolvió al crear el token (`wrapped_key`, `wrap_key_version`) y un enlace por cada rotación posterior (`key_links`). Cómo se abren está en el [protocolo](zek_crypto_protocol.md#seguir-valiendo-tras-una-rotación). `require_approval` avisa de que el token no podrá escribir.
 
+`GET /token/environment` devuelve un `ETag`. Si el cliente lo envía en `If-None-Match` y nada ha cambiado, la respuesta es un `304` vacío y no se anota ninguna lectura, porque no se ha entregado nada.
+
 120 peticiones por minuto y token, y 300 por IP antes de comprobarlo. Las personas, 600 por minuto.
 
 ## Base de datos

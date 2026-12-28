@@ -3,19 +3,19 @@ version: 2
 # Una vez por semana y agrupado: menos ruido y una sola revisión.
 updates:
   - package-ecosystem: gomod
-    directories: [/backend, /cli]
+    directories: [/backend, /cli, /cli/operator]
     schedule: { interval: weekly }
     cooldown: { default-days: 7 } # deja tiempo a que se detecte un paquete malicioso
     groups: { go: { patterns: ["*"] } }
   - package-ecosystem: npm
-    directory: /frontend
+    directories: [/frontend, /desktop]
     schedule: { interval: weekly }
     cooldown: { default-days: 7 }
     groups: { npm: { patterns: ["*"] } }
   # Los cambios de versión mayor se hacen a mano: PostgreSQL no arranca con los
   # datos de la anterior, y Node tiene que coincidir con el de desarrollo.
   - package-ecosystem: docker
-    directory: /deploy
+    directories: [/deploy, /deploy/kubernetes]
     schedule: { interval: weekly }
     ignore:
       - { dependency-name: "*", update-types: ["version-update:semver-major"] }

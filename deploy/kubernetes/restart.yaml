@@ -1,0 +1,24 @@
+# Opcional. Solo hace falta para spec.restart: deja que el operador reinicie
+# cargas. Quien puede modificar un Deployment puede ejecutar cualquier programa
+# en él, así que este permiso es amplio. No lo apliques si no lo vas a usar.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: zek-operator-restart
+rules:
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets, daemonsets]
+    verbs: [patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: zek-operator-restart
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: zek-operator-restart
+subjects:
+  - kind: ServiceAccount
+    name: zek-operator
+    namespace: zek-operator

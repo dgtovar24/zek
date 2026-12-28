@@ -28,5 +28,10 @@ compose up --detach --no-build --quiet-pull --wait zek
 
 ZEK_E2E_TOKEN=$(compose logs --no-log-prefix zek | grep -oE '^  [A-Za-z0-9_-]{40,}$' | tail -1 | tr -d ' ')
 export ZEK_E2E_TOKEN ZEK_E2E_URL="http://localhost:$port" ZEK_E2E_CLI="${ZEK_E2E_CLI:-$root/bin/zek}"
+export ZEK_E2E_DESKTOP="${ZEK_E2E_DESKTOP:-$root/desktop}"
+export NODE_PATH="$ZEK_E2E_DESKTOP/node_modules" # el Electron con el que Playwright abre la app
 cd "$root/frontend"
-npx playwright test "$@"
+# La app de escritorio necesita una pantalla, aunque sea virtual.
+screen=
+[ "$(uname)" != Linux ] || [ -n "${DISPLAY:-}" ] || screen="xvfb-run -a"
+$screen npx playwright test "$@"

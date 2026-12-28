@@ -51,7 +51,7 @@ function Credentials({ onStep }: { onStep: (s: MfaStep) => void }) {
   };
 
   return (
-    <AuthLayout title="Inicia sesión" intro={invited ? 'Entra en tu cuenta para aceptar la invitación.' : 'Tu contraseña maestra se queda en este navegador: el servidor nunca la recibe.'}>
+    <AuthLayout title="Inicia sesión" intro={invited ? 'Entra en tu cuenta para aceptar la invitación.' : 'Tu contraseña maestra no sale de este equipo: el servidor nunca la recibe.'}>
       <Stack component="form" noValidate onSubmit={(e) => void submit(e)} sx={{ gap: 2.5 }}>
         <TextField label="Usuario" autoComplete="username" autoFocus fullWidth error={!!formState.errors.username} helperText={formState.errors.username?.message} slotProps={{ htmlInput: { autoCapitalize: 'off', spellCheck: false } }} {...register('username')} />
         <PasswordField label="Contraseña maestra" autoComplete="current-password" error={!!formState.errors.password} helperText={formState.errors.password?.message} {...register('password')} />
@@ -88,6 +88,7 @@ function SecondFactor({ step, onRestart }: { step: MfaStep; onRestart: () => voi
     }
   };
   const totp = step.methods.includes('totp');
+  const passkey = step.methods.includes('passkey');
   return (
     <AuthLayout title="Verificación en dos pasos" intro={totp ? 'Escribe el código de 6 cifras de tu app autenticadora o uno de tus códigos de respaldo.' : 'Confirma que eres tú con tu passkey.'}>
       {totp && (
@@ -96,7 +97,8 @@ function SecondFactor({ step, onRestart }: { step: MfaStep; onRestart: () => voi
           <Button type="submit" variant="contained" size="large" loading={busy === 'totp'} loadingPosition="start" disabled={code.trim().length < 6 || busy !== null}>Verificar</Button>
         </Stack>
       )}
-      {step.methods.includes('passkey') && (
+      {passkey && !totp && !passkeysSupported() && <Alert severity="info">Aquí no se pueden usar passkeys. Entra desde un navegador y activa también una app autenticadora en Mi cuenta.</Alert>}
+      {passkey && passkeysSupported() && (
         <Button variant="contained" color={totp ? 'secondary' : 'primary'} size="large" startIcon={<FingerprintRounded />} loading={busy === 'passkey'} loadingPosition="start" disabled={busy !== null} onClick={() => void run('passkey')}>Usar passkey</Button>
       )}
       {error && <Alert severity="error">{error}</Alert>}

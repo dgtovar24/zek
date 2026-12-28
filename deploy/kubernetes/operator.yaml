@@ -1,0 +1,141 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: zek-operator
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: zek-operator
+  namespace: zek-operator
+---
+# Lo que necesita para trabajar. Leer y escribir Secrets es su función, y
+# Kubernetes no permite limitarlo por etiqueta. Para que solo pueda hacerlo en
+# algunos espacios de nombres, mira docs/kubernetes.md#limitarlo-a-unos-equipos.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: zek-operator
+rules:
+  - apiGroups: [zek.dgtovar24.github.io]
+    resources: [zeksecrets]
+    verbs: [get, list, watch]
+  - apiGroups: [zek.dgtovar24.github.io]
+    resources: [zeksecrets/status]
+    verbs: [patch]
+  # Sin «delete»: al borrar un ZekSecret, el Secret lo borra Kubernetes.
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [get, list, watch, create, update]
+  - apiGroups: [events.k8s.io]
+    resources: [events]
+    verbs: [create, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: zek-operator
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: zek-operator
+subjects:
+  - kind: ServiceAccount
+    name: zek-operator
+    namespace: zek-operator
+---
+# Quien puede editar un espacio de nombres puede usar ZekSecret en él, y quien
+# puede verlo puede ver su estado, que no contiene secretos.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: zek-operator-edit
+  labels:
+    rbac.authorization.k8s.io/aggregate-to-admin: "true"
+    rbac.authorization.k8s.io/aggregate-to-edit: "true"
+rules:
+  - apiGroups: [zek.dgtovar24.github.io]
+    resources: [zeksecrets]
+    verbs: [get, list, watch, create, update, patch, delete, deletecollection]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: zek-operator-view
+  labels:
+    rbac.authorization.k8s.io/aggregate-to-view: "true"
+rules:
+  - apiGroups: [zek.dgtovar24.github.io]
+    resources: [zeksecrets]
+    verbs: [get, list, watch]
+---
+# Turno entre réplicas: solo una trabaja a la vez.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: zek-operator-leader
+  namespace: zek-operator
+rules:
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    verbs: [create]
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    resourceNames: [zek-operator]
+    verbs: [get, update, patch]
+  - apiGroups: [""]
+    resources: [events] # quién tiene el turno
+    verbs: [create, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: zek-operator-leader
+  namespace: zek-operator
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: zek-operator-leader
+subjects:
+  - kind: ServiceAccount
+    name: zek-operator
+    namespace: zek-operator
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: zek-operator
+  namespace: zek-operator
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app.kubernetes.io/name: zek-operator }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: zek-operator }
+    spec:
+      serviceAccountName: zek-operator
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: operator
+          image: ghcr.io/dgtovar24/zek-operator # la versión, en kustomization.yaml
+          args: [--leader-elect]
+          ports:
+            - { name: probes, containerPort: 8081 }
+          livenessProbe:
+            httpGet: { path: /healthz, port: probes }
+          readinessProbe:
+            httpGet: { path: /readyz, port: probes }
+          resources:
+            requests: { cpu: 10m, memory: 64Mi }
+            limits: { memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }

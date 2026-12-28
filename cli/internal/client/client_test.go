@@ -3,6 +3,7 @@ package client
 import (
 	"context"
 	"encoding/pem"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -74,5 +75,36 @@ func TestTLS(t *testing.T) {
 	}
 	if err := c.Do(context.Background(), http.MethodGet, "/redirige", nil, nil); err == nil || !strings.Contains(err.Error(), "302") {
 		t.Fatal("no debe seguir redirecciones:", err)
+	}
+}
+
+func TestNotModified(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("If-None-Match") == `"uno"` || r.URL.Path == "/api/v1/raro" {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		w.Header().Set("ETag", `"uno"`)
+		_, _ = io.WriteString(w, `{"ok":true}`)
+	}))
+	defer srv.Close()
+	c, err := New(srv.URL, "", "", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	// Un 304 que nadie ha pedido no es un éxito.
+	if err := c.Do(t.Context(), http.MethodGet, "/raro", nil, nil); err == nil || errors.Is(err, ErrNotModified) {
+		t.Fatal(err)
+	}
+	if err := c.Do(t.Context(), http.MethodGet, "/x", nil, nil); err != nil || c.ETag != `"uno"` {
+		t.Fatal(err, c.ETag)
+	}
+	if err := c.Do(t.Context(), http.MethodGet, "/x", nil, nil); !errors.Is(err, ErrNotModified) || c.ETag != `"uno"` {
+		t.Fatal(err, c.ETag)
+	}
+	c.ETag, c.MaxBody = "", 4
+	if err := c.Do(t.Context(), http.MethodGet, "/x", nil, nil); err == nil {
+		t.Fatal("aceptó una respuesta demasiado grande")
 	}
 }
