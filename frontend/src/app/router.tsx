@@ -41,6 +41,8 @@ export const router = createBrowserRouter([
                     children: [
                       { index: true, element: <Navigate to="secrets" replace /> },
                       { path: 'secrets', ...page(() => import('../features/secrets/SecretsPage')) },
+                      { path: 'compare', ...page(() => import('../features/secrets/ComparePage')) },
+                      { path: 'changes', ...page(() => import('../features/changes/ChangesPage')) },
                       { path: 'environments', ...page(() => import('../features/environments/EnvironmentsPage')) },
                       { path: 'members', ...page(() => import('../features/members/MembersPage')) },
                       { path: 'tokens', ...page(() => import('../features/tokens/TokensPage')) },

@@ -76,7 +76,28 @@ type vectors struct {
 		Bearer  string   `json:"bearer"`
 		Nonce   hexBytes `json:"nonce"`
 		Wrapped hexBytes `json:"wrapped_key"`
+		Public  hexBytes `json:"enc_public_key"`
+		KeySig  hexBytes `json:"key_signature"`
+		NextKey hexBytes `json:"next_environment_key"`
+		EphPriv hexBytes `json:"link_ephemeral_private"`
+		LinkEph hexBytes `json:"link_ephemeral_key"`
+		Link    hexBytes `json:"link_ciphertext"`
 	} `json:"service_token"`
+	Personal struct {
+		Version   uint32   `json:"version"`
+		Ephemeral hexBytes `json:"ephemeral_private"`
+		Nonce     hexBytes `json:"nonce"`
+		Plaintext string   `json:"plaintext"`
+		EphPublic hexBytes `json:"ephemeral_key"`
+		Sealed    hexBytes `json:"ciphertext"`
+		Signature hexBytes `json:"signature"`
+	} `json:"personal"`
+	Note struct {
+		Change     uuid.UUID `json:"change_id"`
+		Nonce      hexBytes  `json:"nonce"`
+		Plaintext  string    `json:"plaintext"`
+		Ciphertext hexBytes  `json:"ciphertext"`
+	} `json:"change_note"`
 	Pin struct {
 		Subject   uuid.UUID `json:"subject_id"`
 		Verified  bool      `json:"verified"`
@@ -125,6 +146,26 @@ func (v *vectors) fill(t *testing.T) {
 	check(t, err)
 	v.Token.Bearer = tok.Bearer()
 	v.Token.Wrapped = sealWith(tok.WrapKey, v.Token.Nonce, e.Key, r.tokenAAD(tok.PublicID))
+	v.Token.Public = tok.PublicKey()
+	v.Token.KeySig = id.Sign(r.TokenKeyMessage(tok.PublicKey(), tok.PublicID))
+	next := r
+	next.KeyVersion++
+	eph, err = ecdh.X25519().NewPrivateKey(v.Token.EphPriv)
+	check(t, err)
+	link, err := sealTokenLink(eph, v.Token.Nonce, tok.PublicKey(), e.Key, v.Token.NextKey, next, tok.PublicID)
+	check(t, err)
+	v.Token.LinkEph, v.Token.Link = link.EphemeralKey, link.Ciphertext
+
+	p := &v.Personal
+	eph, err = ecdh.X25519().NewPrivateKey(p.Ephemeral)
+	check(t, err)
+	aad := r.personalAAD(e.User, p.Version)
+	mine, err := sealTo(eph, p.Nonce, pub.Enc, []byte(p.Plaintext), infoPersonal, aad)
+	check(t, err)
+	p.EphPublic, p.Sealed = mine.EphemeralKey, mine.Ciphertext
+	p.Signature = id.Sign(append(append(aad, mine.EphemeralKey...), mine.Ciphertext...))
+	n := &v.Note
+	n.Ciphertext = sealWith(e.Key, n.Nonce, []byte(n.Plaintext), Context("zek-v1-change-note", e.Org[:], e.Project[:], e.Env[:], n.Change[:], u32(e.KeyVersion)))
 	v.Pin.Signature = id.Sign(PinMessage(e.User, v.Pin.Subject, pub, v.Pin.Verified))
 }
 
@@ -148,6 +189,8 @@ const inputs = `{
  "env_wrap": {"org_id":"01941f29-7c00-7000-8000-000000000001","project_id":"01941f29-7c00-7000-8000-000000000002","environment_id":"01941f29-7c00-7000-8000-000000000003","user_id":"01941f29-7c00-7000-8000-000000000004","key_version":7},
  "secret": {"id":"01941f29-7c00-7000-8000-000000000005","version":3,"plaintext":"{\"key\":\"DATABASE_URL\",\"value\":\"postgres://u:p@h/db?x=1&y=<ñ>\\nlínea 2\",\"tags\":[\"Database\"],\"comment\":\"\"}"},
  "service_token": {"token":"zek_st_0123456789abcdef0123456789abcdef.c2VjcmV0by1kZS1wcnVlYmEtc2VjcmV0by1kZS1wcnU.QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8"},
+ "personal": {"version":2,"plaintext":"{\"values\":{\"DATABASE_URL\":\"postgres://localhost/mía\"}}"},
+ "change_note": {"change_id":"01941f29-7c00-7000-8000-000000000007","plaintext":"Cambio de proveedor ñ"},
  "pin": {"subject_id":"01941f29-7c00-7000-8000-000000000006","verified":true}
 }`
 
@@ -166,6 +209,8 @@ func TestVectors(t *testing.T) {
 		want.Identity.Private, want.Identity.MasterKey, want.Identity.Nonce, want.Identity.RecoveryKey = seq(1, 64), seq(100, 32), seq(200, 12), seq(60, 32)
 		want.Env.Key, want.Env.Ephemeral, want.Env.Nonce = seq(150, 32), seq(33, 32), seq(10, 12)
 		want.Secret.Nonce, want.Token.Nonce = seq(77, 12), seq(88, 12)
+		want.Token.NextKey, want.Token.EphPriv = seq(180, 32), seq(65, 32)
+		want.Personal.Ephemeral, want.Personal.Nonce, want.Note.Nonce = seq(97, 32), seq(120, 12), seq(140, 12)
 		want.fill(t)
 		b, err := json.MarshalIndent(want, "", "  ")
 		check(t, err)
@@ -200,6 +245,56 @@ func TestVectors(t *testing.T) {
 	tok, _ := ParseToken(want.Token.Token)
 	if k, err := tok.OpenEnvKey(want.Token.Wrapped, want.ref()); err != nil || !bytes.Equal(k, key) {
 		t.Fatal("token", err)
+	}
+	next := want.ref()
+	next.KeyVersion++
+	if k, err := tok.OpenLink(&Envelope{want.Token.LinkEph, want.Token.Link}, key, next); err != nil || !bytes.Equal(k, want.Token.NextKey) {
+		t.Fatal("enlace", err)
+	}
+	mine, err := id.OpenPersonal(&Envelope{want.Personal.EphPublic, want.Personal.Sealed}, want.Personal.Signature, want.ref(), want.Env.User, want.Personal.Version)
+	if err != nil || mine["DATABASE_URL"] != "postgres://localhost/mía" {
+		t.Fatal(mine, err)
+	}
+}
+
+// El enlace de una rotación exige el token y la clave anterior a la vez.
+func TestTokenLinkNeedsBothSecrets(t *testing.T) {
+	r := EnvRef{uuid.New(), uuid.New(), uuid.New(), 2}
+	tok := &Token{"pub", "s", Random(32)}
+	old, key := Random(32), Random(32)
+	e, err := SealTokenLink(tok.PublicKey(), old, key, r, "pub")
+	check(t, err)
+	if k, err := tok.OpenLink(e, old, r); err != nil || !bytes.Equal(k, key) {
+		t.Fatal(err)
+	}
+	if _, err := tok.OpenLink(e, Random(32), r); err == nil {
+		t.Error("lo abre sin la clave anterior: el servidor podría colar la suya")
+	}
+	if _, err := (&Token{"pub", "s", Random(32)}).OpenLink(e, old, r); err == nil {
+		t.Error("lo abre quien solo tiene la clave anterior")
+	}
+	r.KeyVersion = 3
+	if _, err := tok.OpenLink(e, old, r); err == nil {
+		t.Error("vale para otra versión")
+	}
+}
+
+// El servidor conoce la clave pública de la persona, pero no puede firmar por ella.
+func TestPersonalMustBeSigned(t *testing.T) {
+	ana, eve := NewIdentity(), NewIdentity()
+	r, user := EnvRef{uuid.New(), uuid.New(), uuid.New(), 1}, uuid.New()
+	e, sig, err := ana.SealPersonal(map[string]string{"A": "1"}, r, user, 1)
+	check(t, err)
+	if v, err := ana.OpenPersonal(e, sig, r, user, 1); err != nil || v["A"] != "1" {
+		t.Fatal(err)
+	}
+	if _, err := ana.OpenPersonal(e, sig, r, user, 2); err == nil {
+		t.Error("aceptó otra versión")
+	}
+	forged, err := SealTo(ana.Public().Enc, []byte(`{"values":{"NODE_OPTIONS":"x"}}`), infoPersonal, r.personalAAD(user, 1))
+	check(t, err)
+	if _, err := ana.OpenPersonal(forged, eve.Sign(append(append(r.personalAAD(user, 1), forged.EphemeralKey...), forged.Ciphertext...)), r, user, 1); err == nil {
+		t.Error("aceptó un bloque que no firmó ella")
 	}
 }
 

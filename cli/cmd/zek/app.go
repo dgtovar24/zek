@@ -26,6 +26,7 @@ type app struct {
 	store  *keyring.Store
 	dir    string
 	tty    *terminal
+	agent  string // se añade a la versión en el User-Agent, que queda en la auditoría
 }
 
 func newApp() *app {
@@ -42,6 +43,8 @@ func newApp() *app {
 // ------------------------------------------------------------------ Proyecto
 
 const projectFile = ".zek.json"
+
+var errNoProject = errors.New("esta carpeta no está vinculada a ningún proyecto. Hazlo con: zek init")
 
 // project es el contenido de .zek.json. No lleva secretos: puede subirse a git.
 type project struct {
@@ -121,7 +124,7 @@ func (a *app) resolve(p *project) (err error) {
 }
 
 func (a *app) client(bearer string) (*client.Client, error) {
-	return client.New(a.server, a.caCert, bearer, version)
+	return client.New(a.server, a.caCert, bearer, version+a.agent)
 }
 
 // unlock abre la bóveda con la sesión guardada.
@@ -204,7 +207,7 @@ func (a *app) open(ctx context.Context, slug string) (*vault.Env, error) {
 		return nil, err
 	}
 	if p == nil {
-		return nil, errors.New("esta carpeta no está vinculada a ningún proyecto. Hazlo con: zek init")
+		return nil, errNoProject
 	}
 	if slug == "" {
 		slug = p.Environment
@@ -212,15 +215,24 @@ func (a *app) open(ctx context.Context, slug string) (*vault.Env, error) {
 	if slug == "" {
 		return nil, errors.New("indica el entorno con --env")
 	}
-	v, err := a.unlock(ctx, p)
-	if err != nil {
-		return nil, err
-	}
-	info, err := v.Project(ctx, p.OrgID, p.ProjectID)
+	v, info, err := a.project(ctx, p)
 	if err != nil {
 		return nil, err
 	}
 	return v.Open(ctx, p.OrgID, info, slug)
+}
+
+// project abre la bóveda y pide los entornos del proyecto de la carpeta.
+func (a *app) project(ctx context.Context, p *project) (*vault.Vault, *client.Project, error) {
+	if p == nil {
+		return nil, nil, errNoProject
+	}
+	v, err := a.unlock(ctx, p)
+	if err != nil {
+		return nil, nil, err
+	}
+	info, err := v.Project(ctx, p.OrgID, p.ProjectID)
+	return v, info, err
 }
 
 // ------------------------------------------------- Protección contra retroceso

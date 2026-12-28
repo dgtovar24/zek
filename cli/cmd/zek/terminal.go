@@ -19,13 +19,20 @@ import (
 type terminal struct {
 	in, out *os.File
 	lines   *bufio.Reader
+	off     bool // no preguntar aunque haya consola
 }
 
 var errNoTerminal = errors.New("hace falta una terminal interactiva")
 
 func (t *terminal) open() error {
+	if t.off {
+		return errNoTerminal
+	}
 	if t.in != nil {
 		return nil
+	}
+	if t.off {
+		return errNoTerminal
 	}
 	in, out, err := console()
 	if err != nil {

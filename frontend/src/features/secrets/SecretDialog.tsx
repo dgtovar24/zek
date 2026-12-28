@@ -11,11 +11,10 @@ import { plural } from '../../shared/lib/format';
 import { envName } from '../../shared/lib/dotenv';
 import { IconAction } from '../../shared/ui/basics';
 import { FormDialog } from '../../shared/ui/dialogs';
-import { type Confirmations, ConfirmProtected, isConfirmed } from '../../shared/ui/env';
-import { notify } from '../../stores/ui';
+import { canChange, type Confirmations, ConfirmChanges } from '../../shared/ui/env';
 import { useProjectContext } from '../projects/ProjectLayout';
 import { edit, strictName, toName } from './logic';
-import { useWriter } from './useWriter';
+import { announce, useWriter } from './useWriter';
 
 const maxBytes = 200 * 1024;
 
@@ -29,6 +28,7 @@ const schema = (original?: string) =>
     value: z.string().refine((v) => new Blob([v]).size <= maxBytes, 'El valor no puede superar 200 KB.'),
     tags: z.array(z.string().trim().min(1).max(40, 'Cada etiqueta admite 40 caracteres.')).max(20, 'Máximo 20 etiquetas.'),
     comment: z.string().max(4000, 'Máximo 4000 caracteres.'),
+    renew_at: z.string().refine((d) => d === '' || /^\d{4}-\d\d-\d\d$/.test(d), 'Escribe una fecha completa.'),
     envs: z.array(z.string()).min(1, 'Elige al menos un entorno.'),
   });
 
@@ -40,7 +40,7 @@ export function SecretDialog({ env, secret, tags, onClose }: { env: Environment;
   const [confirm, setConfirm] = useState<Confirmations>({});
   const { register, control, handleSubmit, setError, formState } = useForm({
     resolver: zodResolver(schema(secret?.key)),
-    defaultValues: { key: secret?.key ?? '', value: secret?.value ?? '', tags: secret?.tags ?? [], comment: secret?.comment ?? '', envs: [env.id] },
+    defaultValues: { key: secret?.key ?? '', value: secret?.value ?? '', tags: secret?.tags ?? [], comment: secret?.comment ?? '', renew_at: secret?.renew_at ?? '', envs: [env.id] },
   });
   const { errors } = formState;
   const chosen = useWatch({ control, name: 'envs' });
@@ -51,7 +51,7 @@ export function SecretDialog({ env, secret, tags, onClose }: { env: Environment;
     await handleSubmit(async ({ envs, ...data }) => {
       const taken: string[] = [];
       try {
-        const n = await apply(writable.filter((e) => envs.includes(e.id)), ({ secrets }, e) => {
+        const done = await apply(writable.filter((e) => envs.includes(e.id)), ({ secrets }, e) => {
           const clash = secrets.find((s) => s.key === data.key);
           // Al editar se busca por el nombre que tenía; al crear, un nombre repetido es un error.
           const current = secret && (e.id === env.id ? secrets.find((s) => s.id === secret.id) : secrets.find((s) => s.key === secret.key));
@@ -60,12 +60,12 @@ export function SecretDialog({ env, secret, tags, onClose }: { env: Environment;
             return {};
           }
           return current ? edit(current, data) : { create: [data] };
-        });
+        }, confirm);
         if (taken.length) {
           setError('key', { message: `Ya existe en ${taken.join(' y ')}. Edítala allí o usa otro nombre.` });
           return;
         }
-        notify(n === 0 ? 'No había nada que cambiar.' : secret ? `${data.key} actualizada en ${plural(n, 'entorno')}.` : `${data.key} cifrada y guardada en ${plural(n, 'entorno')}.`);
+        announce(done, (n) => (secret ? `${data.key} actualizada en ${plural(n, 'entorno')}.` : `${data.key} cifrada y guardada en ${plural(n, 'entorno')}.`));
         onClose();
       } catch (e) {
         failure = e;
@@ -75,7 +75,7 @@ export function SecretDialog({ env, secret, tags, onClose }: { env: Environment;
   };
 
   return (
-    <FormDialog title={secret ? `Editar ${secret.key}` : 'Nuevo secreto'} submit="Guardar y cifrar" wide onClose={onClose} onSubmit={save} disabled={!isConfirmed(targets, confirm)}>
+    <FormDialog title={secret ? `Editar ${secret.key}` : 'Nuevo secreto'} submit="Guardar y cifrar" wide onClose={onClose} onSubmit={save} disabled={!canChange(targets, confirm)}>
       <Controller
         control={control} name="key"
         render={({ field }) => (
@@ -87,7 +87,7 @@ export function SecretDialog({ env, secret, tags, onClose }: { env: Environment;
         )}
       />
       <TextField
-        label="Valor" multiline minRows={2} maxRows={12} fullWidth autoFocus={!!secret} error={!!errors.value} helperText={errors.value?.message ?? 'Admite varias líneas, por ejemplo un certificado.'} {...register('value')}
+        label="Valor" multiline minRows={2} maxRows={12} fullWidth autoFocus={!!secret} error={!!errors.value} helperText={errors.value?.message ?? 'Admite varias líneas y otros secretos de este entorno: ${{NOMBRE}}.'} {...register('value')}
         slotProps={{
           htmlInput: { spellCheck: false, autoComplete: 'off', autoCapitalize: 'off', 'data-1p-ignore': true, 'data-lpignore': 'true', style: { fontFamily: 'var(--md-ref-typeface-mono)', ...(!visible && { WebkitTextSecurity: 'disc' }) } },
           input: { endAdornment: <InputAdornment position="end"><IconAction label={visible ? 'Ocultar valor' : 'Mostrar valor'} icon={visible ? VisibilityOffRounded : VisibilityRounded} edge="end" onClick={() => setVisible(!visible)} /></InputAdornment> },
@@ -118,7 +118,11 @@ export function SecretDialog({ env, secret, tags, onClose }: { env: Environment;
         )}
       />
       <TextField label="Comentario (opcional)" multiline minRows={1} maxRows={6} fullWidth error={!!errors.comment} helperText={errors.comment?.message ?? 'Se cifra junto al valor.'} {...register('comment')} />
-      <ConfirmProtected envs={targets} value={confirm} onChange={setConfirm} />
+      <TextField
+        label="Renovar antes del (opcional)" type="date" fullWidth error={!!errors.renew_at} helperText={errors.renew_at?.message ?? 'Zek avisará dos semanas antes. La fecha también se cifra.'} {...register('renew_at')}
+        slotProps={{ inputLabel: { shrink: true } }}
+      />
+      <ConfirmChanges envs={targets} value={confirm} onChange={setConfirm} />
     </FormDialog>
   );
 }

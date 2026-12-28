@@ -49,6 +49,8 @@ docker compose exec -T postgres pg_dump -U zek_migrator -Fc zek > zek-$(date +%F
 
 La copia de la base de datos no permite leer secretos, pero muestra nombres de usuario, de proyectos y de entornos y direcciones IP. Además, quien la tenga puede probar contraseñas sin límite contra ella: una contraseña maestra débil acabaría cayendo. Trátala como confidencial.
 
+Lo borrado dura 30 días en la papelera y después el servidor lo elimina solo, aunque sigue en las copias que hicieras antes. Si un secreto no debe existir en ningún sitio, cámbialo en su origen: borrarlo de Zek no basta.
+
 Valkey no necesita copia. Si se reinicia, todo el mundo vuelve a iniciar sesión.
 
 ### Restaurar

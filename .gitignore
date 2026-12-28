@@ -12,6 +12,7 @@ test-results/
 /deploy/secrets/
 /deploy/certs/
 /deploy/.e2e/
+/deploy/.e2e-kubernetes/
 /deploy/.smoke/
 
 /desktop/build/

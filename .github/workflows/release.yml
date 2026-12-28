@@ -1,7 +1,8 @@
 name: Publicar versión
 
 # Al subir una etiqueta vX.Y.Z: pasa todas las pruebas, compila la CLI, la
-# app de escritorio y la imagen, las firma con Sigstore (sin claves que guardar) y crea la versión.
+# app de escritorio, la imagen y el operador de Kubernetes, los firma con
+# Sigstore (sin claves que guardar) y crea la versión.
 on:
   push:
     tags: ["v*.*.*"]
@@ -31,6 +32,7 @@ jobs:
       digest: ${{ steps.image.outputs.digest }}
     env:
       IMAGE: ghcr.io/${{ github.repository }}
+      OPERATOR: ghcr.io/${{ github.repository }}-operator
       # Trivy 0.77.0, fijada por contenido.
       TRIVY: ghcr.io/aquasecurity/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
     steps:
@@ -75,12 +77,31 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
+      - name: Operador de Kubernetes
+        run: |
+          SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+          export SOURCE_DATE_EPOCH
+          version=${GITHUB_REF_NAME#v}
+          docker buildx build -f deploy/kubernetes/Dockerfile --platform linux/amd64,linux/arm64 \
+            --provenance=mode=max --metadata-file operator.json --build-arg "VERSION=$version" \
+            --label "org.opencontainers.image.version=$version" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --output "type=image,name=$OPERATOR:$version,push=true,rewrite-timestamp=true" .
+          digest=$(jq -r '."containerimage.digest"' operator.json)
+          echo "OPERATOR_DIGEST=$digest" >> "$GITHUB_ENV"
+          # Un solo archivo para «kubectl apply -f», con la imagen fijada.
+          sed -i "s|^    newTag: .*|    digest: $digest|" deploy/kubernetes/kustomization.yaml
+          kubectl kustomize deploy/kubernetes > release/zek_kubernetes.yaml
+          grep -qF "$OPERATOR@$digest" release/zek_kubernetes.yaml
+
       - name: Listas de componentes (SBOM CycloneDX)
         run: |
           docker run --rm -v "$PWD:/src" -v "$HOME/.docker/config.json:/root/.docker/config.json:ro" \
             "$TRIVY" image --no-progress --format cyclonedx --output /src/release/zek_image.cdx.json "$IMAGE@$DIGEST"
+          docker run --rm -v "$PWD:/src" -v "$HOME/.docker/config.json:/root/.docker/config.json:ro" \
+            "$TRIVY" image --no-progress --format cyclonedx --output /src/release/zek_operator.cdx.json "$OPERATOR@$OPERATOR_DIGEST"
           docker run --rm -v "$PWD:/src" \
-            "$TRIVY" fs --no-progress --format cyclonedx --output /src/release/zek_cli.cdx.json /src/cli
+            "$TRIVY" fs --no-progress --format cyclonedx --skip-dirs /src/cli/operator --output /src/release/zek_cli.cdx.json /src/cli
           docker run --rm -v "$PWD:/src" \
             "$TRIVY" fs --no-progress --format cyclonedx --output /src/release/zek_web.cdx.json /src/frontend
           docker run --rm -v "$PWD:/src" \
@@ -90,6 +111,8 @@ jobs:
         run: |
           cosign sign --yes "$IMAGE@$DIGEST"
           cosign attest --yes --type cyclonedx --predicate release/zek_image.cdx.json "$IMAGE@$DIGEST"
+          cosign sign --yes "$OPERATOR@$OPERATOR_DIGEST"
+          cosign attest --yes --type cyclonedx --predicate release/zek_operator.cdx.json "$OPERATOR@$OPERATOR_DIGEST"
           sudo chown -R "$USER" release
           cd release
           sha256sum zek_* > SHA256SUMS
@@ -100,9 +123,10 @@ jobs:
           case $GITHUB_REF_NAME in
             *-*) kind=--prerelease ;;
             *) kind=--latest
-               docker buildx imagetools create -t "$IMAGE:latest" "$IMAGE@$DIGEST" ;;
+               docker buildx imagetools create -t "$IMAGE:latest" "$IMAGE@$DIGEST"
+               docker buildx imagetools create -t "$OPERATOR:latest" "$OPERATOR@$OPERATOR_DIGEST" ;;
           esac
-          printf 'Imagen: %s@%s\n\nCómo comprobar las firmas: docs/verificar.md\n' "$IMAGE" "$DIGEST" > notes.md
+          printf 'Imagen: %s@%s\nOperador de Kubernetes: %s@%s\n\nCómo comprobar las firmas: docs/verificar.md\n' "$IMAGE" "$DIGEST" "$OPERATOR" "$OPERATOR_DIGEST" > notes.md
           gh release create "$GITHUB_REF_NAME" release/* --verify-tag "$kind" --generate-notes --notes-file notes.md
         env:
           GH_TOKEN: ${{ github.token }}

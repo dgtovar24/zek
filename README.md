@@ -8,6 +8,9 @@ Los secretos se cifran en el navegador o en la terminal antes de salir de tu equ
 - **Una clave por entorno.** Quien tiene acceso a `dev` no puede descifrar `prod`, aunque tenga la base de datos delante.
 - **Sin terceros.** Ni correo, ni SMS, ni cuentas de Google. Funciona en una red sin Internet.
 - **Revocar es rotar.** Al sacar a alguien se cambia la clave, se vuelve a cifrar el entorno y se avisa de lo que pudo ver.
+- **Cada persona, sus valores.** Cambia un secreto solo para ti, sin tocar el del equipo ni enseñárselo a nadie.
+- **Cambios con dos personas.** Un entorno puede exigir que otra persona apruebe lo que se modifica.
+- **Red de seguridad.** `zek scan` avisa si vas a subir un secreto a git, y lo borrado espera 30 días en la papelera.
 - **Auditoría encadenada.** Si alguien altera el registro desde la base de datos, se nota.
 
 > [!WARNING]
@@ -61,7 +64,7 @@ zek push .env               # sube lo que ya tienes, cifrado
 zek run -- npm run dev      # y borra el .env
 ```
 
-En CI/CD se usa un Service Token en lugar de tu cuenta: [plantillas para GitHub Actions, GitLab y Docker](docs/ci.md).
+En CI/CD se usa un Service Token en lugar de tu cuenta: [plantillas para GitHub Actions, GitLab y Docker](docs/ci.md). En Kubernetes, el [operador](docs/kubernetes.md) mantiene los `Secret` al día y los descifra dentro del clúster.
 
 ## Instalar la app de escritorio
 
@@ -76,6 +79,8 @@ Hay paquetes para macOS (`zek_desktop_darwin_arm64.zip` con chip de Apple, `…_
 | [Operación](docs/operacion.md) | Certificados, copias, actualizaciones, auditoría y problemas habituales |
 | [CI/CD](docs/ci.md) | Usar Zek en GitHub Actions, GitLab CI y Docker |
 | [App de escritorio](docs/escritorio.md) | Instalarla, cómo se aísla del servidor y sus límites |
+| [Kubernetes](docs/kubernetes.md) | Instalar y usar el operador |
+| [Agentes de IA](docs/mcp.md) | Servidor MCP que enseña los nombres de los secretos, sin sus valores |
 | [CLI](docs/zek_cli_spec.md) | Todos los comandos, variables y decisiones de seguridad |
 | [Modelo de amenazas](THREAT_MODEL.md) | De qué protege Zek y de qué no |
 | [Protocolo criptográfico](docs/zek_crypto_protocol.md) | Claves, formatos y qué se firma |
@@ -100,10 +105,10 @@ make help     # el resto
 
 ```text
 backend/    API en Go, migraciones y consultas SQL
-cli/        zek, la herramienta de terminal
+cli/        zek, la herramienta de terminal, y el operador de Kubernetes
 desktop/    app de escritorio: la misma web, dentro de Electron
 frontend/   aplicación web en React
-deploy/     Dockerfile, Compose, Caddy y pruebas del despliegue
+deploy/     Dockerfile, Compose, Caddy, Kubernetes y pruebas del despliegue
 docs/       especificaciones, decisiones y vectores criptográficos
 landing/    página de presentación e instalador de la CLI
 ```

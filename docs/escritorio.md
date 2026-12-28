@@ -30,7 +30,7 @@ Si el servidor usa la autoridad propia de Caddy (`localhost`, IP o dominios inte
 
 ## Cómo está hecha
 
-`desktop/src/responses.js` decide qué recibe la página y es lo que conviene revisar primero. El porqué está en la [decisión 0011](adr/0011-app-de-escritorio.md).
+`desktop/src/responses.js` decide qué recibe la página y es lo que conviene revisar primero. El porqué está en la [decisión 0017](adr/0017-app-de-escritorio.md).
 
 ```sh
 make desktop              # prepara desktop/build/app

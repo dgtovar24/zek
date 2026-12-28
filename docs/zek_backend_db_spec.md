@@ -34,6 +34,11 @@ El cuerpo es JSON estricto: un campo desconocido es un error. Los bytes van en b
 | `mfa_required`, `ip_blocked` | 403 | Políticas de la organización |
 | `not_found` | 404 | No existe **o no puedes saber que existe** |
 | `stale` y otros conflictos | 409 | Otra persona cambió algo a la vez |
+| `approval_required` | 409 | El entorno exige aprobación: hay que enviar una propuesta |
+| `no_approval` | 409 | Se envió una propuesta a un entorno que no la exige |
+| `needs_two` | 409 | Para exigir aprobación hacen falta dos personas que puedan escribir y tengan la clave |
+| `self` | 409 | Nadie aprueba su propia propuesta ni se retira su propio acceso |
+| `too_many` | 409 | Ya hay 50 propuestas abiertas en el entorno |
 | `too_large` | 413 | Cuerpo demasiado grande |
 | `rate_limited` | 429 | Demasiadas peticiones. El mensaje dice cuánto esperar |
 
@@ -118,8 +123,16 @@ La organización nunca se queda sin administradores: el último no puede irse ni
 | `PATCH /{p}/environments/{e}` | Admin | 1 MiB | `ENVIRONMENT_UPDATED` |
 | `POST /{p}/environments/{e}/delete` | Admin | 1 MiB | `ENVIRONMENT_DELETED` |
 | `GET /{p}/environments/{e}/secrets` | Lectura y clave | | `SECRET_READ` |
-| `POST /{p}/environments/{e}/secrets` | Escritura y clave | 8 MiB | `SECRET_CREATED`, `_UPDATED`, `_DELETED` |
+| `POST /{p}/environments/{e}/secrets` | Escritura y clave | 8 MiB | `SECRET_CREATED`, `_UPDATED`, `_DELETED`, `_RESTORED` |
 | `GET /{p}/environments/{e}/secrets/{s}/versions` | Lectura y clave | | `SECRET_READ` |
+| `GET /{p}/environments/{e}/trash` | Lectura y clave | | `SECRET_READ` |
+| `POST /{p}/environments/{e}/trash/purge` | Admin | 1 MiB | `SECRET_PURGED` |
+| `GET /{p}/environments/{e}/personal` | Lectura y clave. Solo los propios | | |
+| `PUT /{p}/environments/{e}/personal` | Lectura y clave. Solo los propios | 1 MiB | `PERSONAL_VALUES_UPDATED` |
+| `GET /{p}/environments/{e}/changes` | Lectura y clave | | `SECRET_READ` |
+| `POST /{p}/environments/{e}/changes` | Escritura y clave | 8 MiB | `CHANGE_PROPOSED` |
+| `POST /{p}/environments/{e}/changes/{c}/approve` | Escritura y clave, y no ser quien la propuso | 1 MiB | `CHANGE_APPROVED` y la de cada secreto |
+| `POST /{p}/environments/{e}/changes/{c}/close` | Quien la propuso, o cualquiera con escritura | 1 MiB | `CHANGE_WITHDRAWN` o `CHANGE_REJECTED` |
 | `GET /{p}/environments/{e}/rotation` | Admin y clave | | `SECRET_READ` |
 | `POST /{p}/environments/{e}/rotation` | Admin y clave | 64 MiB | `KEY_ROTATED` |
 | `GET /{p}/members` | Miembro del proyecto | | |
@@ -144,15 +157,22 @@ Quien administra la organización cuenta como Admin en todos los proyectos. **Te
 ### Escrituras
 
 - **Secretos.** Hasta 1000 cambios por petición, todos o ninguno. Cada cambio indica la versión que sustituye. Si no es la actual, `stale`.
-- **Rotación.** Hay que enviar, vueltas a cifrar, todas las versiones de todos los secretos, y la clave nueva para exactamente quienes la conservan. Se bloquea el entorno mientras se comprueba. Los Service Tokens se anulan, porque el servidor no puede volver a envolver su clave.
-- **Revocar.** La petición que quita a alguien trae también la rotación de los entornos que podía leer. Si falta la de alguno, porque quien administra no tiene su clave, el acceso se retira igual, se anulan los tokens que esa persona creó y el entorno queda marcado como pendiente de rotar.
+- **Papelera.** `delete` no destruye nada: aparta el secreto con su historial durante 30 días, y `restore` lo devuelve. Pasado ese plazo lo borra el servidor, que lo comprueba cada hora. `purge` lo hace al momento.
+- **Aprobación.** Con `require_approval`, nadie escribe directamente en el entorno, tampoco quien lo administra ni un Service Token. Una propuesta es `{id, note, batch}`, con el mismo lote que se habría enviado. Al aprobarla se aplica entera, a nombre de quien la propuso, o falla con `stale` si algún secreto cambió mientras tanto. Si el entorno está protegido, su nombre lo escribe quien aprueba.
+- **Valores personales.** Un bloque por persona y entorno, de hasta 256 KiB. Desaparecen al salir del proyecto.
+- **Rotación.** Hay que enviar, vueltas a cifrar, todas las versiones de todos los secretos, papelera incluida, y la clave nueva para exactamente quienes la conservan. Se bloquea el entorno mientras se comprueba. Cada Service Token vigente tiene que traer su enlace a la clave nueva (`tokens`) o figurar entre los que se anulan (`revoke_tokens`). Las propuestas abiertas se descartan.
+- **Revocar.** La petición que quita a alguien trae también la rotación de los entornos que podía leer, y los tokens que esa persona creó se anulan siempre. Si falta la de alguno, porque quien administra no tiene su clave, el acceso se retira igual y el entorno queda marcado como pendiente de rotar.
 
 ## Service Tokens
 
 | Método y ruta | Permiso | Auditoría |
 | --- | --- | --- |
 | `GET /token/environment` | Lectura | `SECRET_READ` |
-| `POST /token/secrets` | Escritura | `SECRET_CREATED`, `_UPDATED`, `_DELETED` |
+| `POST /token/secrets` | Escritura | `SECRET_CREATED`, `_UPDATED`, `_DELETED`, `_RESTORED` |
+
+`GET /token/environment` devuelve la clave tal como se envolvió al crear el token (`wrapped_key`, `wrap_key_version`) y un enlace por cada rotación posterior (`key_links`). Cómo se abren está en el [protocolo](zek_crypto_protocol.md#seguir-valiendo-tras-una-rotación). `require_approval` avisa de que el token no podrá escribir.
+
+`GET /token/environment` devuelve un `ETag`. Si el cliente lo envía en `If-None-Match` y nada ha cambiado, la respuesta es un `304` vacío y no se anota ninguna lectura, porque no se ha entregado nada.
 
 120 peticiones por minuto y token, y 300 por IP antes de comprobarlo. Las personas, 600 por minuto.
 
@@ -184,8 +204,11 @@ Además, las claves foráneas incluyen `org_id` y `project_id`, de modo que un s
 | `projects`, `environments` | Estructura y `key_version` de cada entorno |
 | `project_members`, `environment_permissions` | Rol y permisos por entorno |
 | `environment_key_wraps` | La clave de cada entorno, envuelta para cada persona y firmada |
-| `secrets`, `secret_versions` | Bloques cifrados, con autor y fecha |
+| `secrets`, `secret_versions` | Bloques cifrados, con autor y fecha. La papelera es `deleted_at` |
+| `personal_values` | Un bloque cifrado por persona y entorno |
+| `change_requests` | Propuestas abiertas. Al resolverse se borran |
 | `service_tokens`, `invitations` | Resúmenes, nunca el token |
+| `service_token_links` | Un enlace por token y rotación |
 | `org_recovery*` | Quórum: clave pública, fragmentos, copias, solicitudes y aprobaciones |
 | `audit_logs`, `audit_heads` | Registro encadenado y su última entrada |
 

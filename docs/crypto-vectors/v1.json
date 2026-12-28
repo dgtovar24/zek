@@ -62,7 +62,28 @@
     "token": "zek_st_0123456789abcdef0123456789abcdef.c2VjcmV0by1kZS1wcnVlYmEtc2VjcmV0by1kZS1wcnU.QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8",
     "bearer": "zek_st_0123456789abcdef0123456789abcdef.c2VjcmV0by1kZS1wcnVlYmEtc2VjcmV0by1kZS1wcnU",
     "nonce": "58595a5b5c5d5e5f60616263",
-    "wrapped_key": "58595a5b5c5d5e5f60616263f5c801c23f1bb1c1641abc508e6c5db06f9cf4bc83abfb744bca42b1ca45631cf118a81402b1b31b7e1bcc77523c5665"
+    "wrapped_key": "58595a5b5c5d5e5f60616263f5c801c23f1bb1c1641abc508e6c5db06f9cf4bc83abfb744bca42b1ca45631cf118a81402b1b31b7e1bcc77523c5665",
+    "enc_public_key": "ef67914b74f4b79a662f2d3c741d78ad41a2f31f70c70163972a9d34d6c19f40",
+    "key_signature": "5285daadff1e9a14531b3555cbbdb859d755f18e102aa3d4eed39d45ce8c0d7da4cb177ac17cbe591cbb9553af78972e69df20b7327c5ce32d6c0ac02532e207",
+    "next_environment_key": "b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3",
+    "link_ephemeral_private": "4142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f60",
+    "link_ephemeral_key": "64b101b1d0be5a8704bd078f9895001fc03e8e9f9522f188dd128d9846d48466",
+    "link_ciphertext": "58595a5b5c5d5e5f60616263e727d02bdaa17a5257e1e8cb266c097839e4f893d225ce39b9aa7c809a238e1715ee0995a7634ca1a209a6f3bdef0619"
+  },
+  "personal": {
+    "version": 2,
+    "ephemeral_private": "6162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f80",
+    "nonce": "78797a7b7c7d7e7f80818283",
+    "plaintext": "{\"values\":{\"DATABASE_URL\":\"postgres://localhost/mía\"}}",
+    "ephemeral_key": "244fe3b963e899dd295baffce248d3530f3a9a7479ba063002680ebfe7adad49",
+    "ciphertext": "78797a7b7c7d7e7f80818283c3d79f73e0b694d85a35155341a74ecebd7eac6e26cc9854cdac22ff49e659d2598b1c1dff9855def141a6c76e7f0be4b0fdb7c6cb38c0d690e522892d1be726385d0b0c4a93a9",
+    "signature": "7e7b1a7e76b9c1a2a636fe2ec2cfdf666edac1501455ecdbc366e42619d73e35d86f4777990756e0e6241d66eb9f65ce91df435802d5f7fda8664bbb6b71bc0f"
+  },
+  "change_note": {
+    "change_id": "01941f29-7c00-7000-8000-000000000007",
+    "nonce": "8c8d8e8f9091929394959697",
+    "plaintext": "Cambio de proveedor ñ",
+    "ciphertext": "8c8d8e8f90919293949596979da61e50c85404ff05a22b05eb5a3165eea037c40f09a0d50795e3f6968b9dca9e77e488fd8a"
   },
   "pin": {
     "subject_id": "01941f29-7c00-7000-8000-000000000006",

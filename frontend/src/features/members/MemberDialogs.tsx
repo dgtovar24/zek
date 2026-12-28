@@ -121,11 +121,11 @@ function useRotations(member: Member) {
   const org = useOrgId();
   const project = useProjectContext();
   const members = useMembers(org, project.id).data ?? [];
-  return async (lost: Environment[]): Promise<{ rotations: unknown[]; exposed: Exposed }> => {
+  return async (lost: Environment[], revokeTokens: boolean): Promise<{ rotations: unknown[]; exposed: Exposed }> => {
     const rotations: unknown[] = [];
     const exposed: Exposed = [];
     for (const e of lost.filter((x) => x.has_key)) {
-      const r: Rotated = await prepareRotation(org, project.id, e.id, members, member.user_id);
+      const r: Rotated = await prepareRotation(org, project.id, e.id, members, { exclude: member.user_id, revokeTokens });
       rotations.push(r.payload);
       exposed.push({ env: e.name, keys: r.exposed });
     }
@@ -133,12 +133,13 @@ function useRotations(member: Member) {
   };
 }
 
-function RotationNotice({ lost }: { lost: Environment[] }) {
+function RotationNotice({ lost, name, tokens, onTokens }: { lost: Environment[]; name: string; tokens: boolean; onTokens: (v: boolean) => void }) {
   const other = lost.filter((e) => !e.has_key);
   return (
     <>
       <Typography>Se generará una clave nueva para {names(lost)} y se volverán a cifrar sus secretos para el resto del equipo. Todo ocurre en este navegador.</Typography>
-      <Alert severity="warning">Los Service Tokens de {names(lost)} dejarán de funcionar y habrá que generar otros.</Alert>
+      <Alert severity="warning">Los Service Tokens que creó {name} dejarán de funcionar. Los demás siguen valiendo.</Alert>
+      <FormControlLabel control={<Checkbox checked={tokens} onChange={(_, v) => onTokens(v)} />} label="Revocar también los demás Service Tokens, por si los copió" />
       {other.length > 0 && <Alert severity="warning">No tienes la clave de {names(other)}: perderá el acceso igualmente, pero otra persona tendrá que rotarla.</Alert>}
     </>
   );
@@ -151,11 +152,12 @@ export function AccessDialog({ member: m, role, onClose }: { member: Member; rol
   const rotate = useRotations(m);
   const [access, setAccess] = useState<Access>({ role, grants: m.env_access.length || m.role !== 'admin' ? m.env_access : m.keys.map((id) => ({ environment_id: id, can_write: true })) });
   const [exposed, setExposed] = useState<Exposed>();
+  const [tokens, setTokens] = useState(false);
   const lost = access.role === 'admin' ? [] : project.environments.filter((e) => m.keys.includes(e.id) && !access.grants.some((g) => g.environment_id === e.id));
 
   const submit = async () => {
     try {
-      const { rotations, exposed: keys } = await rotate(lost);
+      const { rotations, exposed: keys } = await rotate(lost, tokens);
       await api('PATCH', `/orgs/${org}/projects/${project.id}/members/${m.user_id}`, { role: access.role, env_access: grantsOf(access), rotations });
       notify(`Permisos de ${m.display_name} actualizados.`);
       if (keys.some((g) => g.keys.length)) setExposed(keys);
@@ -168,7 +170,7 @@ export function AccessDialog({ member: m, role, onClose }: { member: Member; rol
   return (
     <FormDialog title={`Permisos de ${m.display_name}`} submit={lost.length ? 'Guardar y rotar claves' : 'Guardar permisos'} danger={lost.length > 0} onClose={onClose} onSubmit={submit}>
       <AccessEditor envs={project.environments} value={access} onChange={setAccess} />
-      {lost.length > 0 && <RotationNotice lost={lost} />}
+      {lost.length > 0 && <RotationNotice lost={lost} name={m.display_name} tokens={tokens} onTokens={setTokens} />}
     </FormDialog>
   );
 }
@@ -180,11 +182,12 @@ export function RevokeDialog({ member: m, onClose }: { member: Member; onClose: 
   const rotate = useRotations(m);
   const [list, setList] = useState(true);
   const [exposed, setExposed] = useState<Exposed>();
+  const [tokens, setTokens] = useState(false);
   const lost = project.environments.filter((e) => m.keys.includes(e.id));
 
   const submit = async () => {
     try {
-      const { rotations, exposed: keys } = await rotate(lost);
+      const { rotations, exposed: keys } = await rotate(lost, tokens);
       await api('POST', `/orgs/${org}/projects/${project.id}/members/${m.user_id}/revoke`, { rotations });
       notify(`${m.display_name} ya no tiene acceso.`);
       if (list && lost.length) setExposed(keys);
@@ -198,7 +201,7 @@ export function RevokeDialog({ member: m, onClose }: { member: Member; onClose: 
     <FormDialog title={`¿Revocar a ${m.display_name}?`} submit={lost.length ? 'Revocar y rotar claves' : 'Revocar acceso'} danger onClose={onClose} onSubmit={submit}>
       {lost.length > 0 ? (
         <>
-          <RotationNotice lost={lost} />
+          <RotationNotice lost={lost} name={m.display_name} tokens={tokens} onTokens={setTokens} />
           <FormControlLabel control={<Checkbox checked={list} onChange={(_, v) => setList(v)} />} label="Darme la lista de secretos expuestos que debo cambiar en proveedores externos" />
         </>
       ) : (

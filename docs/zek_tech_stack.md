@@ -46,7 +46,7 @@ El aspecto parte del [design system](design/zek-design-system.html) y se concent
 
 ## App de escritorio
 
-Electron, sin más dependencias en lo que se instala: el código de `desktop/src` se ejecuta tal cual, sin compilar. Por qué Electron y no Tauri: [decisión 0011](adr/0011-app-de-escritorio.md). `@electron/packager`, `@electron/fuses` y `rcodesign` solo intervienen al empaquetar.
+Electron, sin más dependencias en lo que se instala: el código de `desktop/src` se ejecuta tal cual, sin compilar. Por qué Electron y no Tauri: [decisión 0017](adr/0017-app-de-escritorio.md). `@electron/packager`, `@electron/fuses` y `rcodesign` solo intervienen al empaquetar.
 
 ## Despliegue
 

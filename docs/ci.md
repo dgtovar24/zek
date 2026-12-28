@@ -75,11 +75,16 @@ docker run --mount type=bind,src=./zek_token,dst=/run/secrets/zek_token,ro \
   -e ZEK_TOKEN_FILE=/run/secrets/zek_token mi-app
 ```
 
+## Kubernetes
+
+Tiene su propia guía: [operador de Kubernetes](kubernetes.md).
+
 ## Recomendaciones
 
 - **Fija la versión** de la CLI y [comprueba su firma](verificar.md) en los procesos importantes. `latest` es cómodo, pero cambia sin avisar.
 - **Un token por uso.** Así puedes revocar uno sin parar el resto y sabes en la auditoría quién leyó qué.
 - **Solo lectura** salvo que el proceso tenga que escribir secretos.
 - **No ejecutes código de desconocidos con el token delante.** En GitHub, los secretos no llegan a las propuestas de otros repositorios: no lo cambies con `pull_request_target`.
-- **Rotar la clave de un entorno revoca sus tokens.** También ocurre al sacar a alguien del entorno. La web avisa antes de confirmar.
+- **Los tokens siguen valiendo al rotar la clave del entorno.** Se anulan los que creó la persona a la que sacas. Si alguien pudo copiar otro, revócalo: sacar a esa persona no lo hace por ti. Al rotar puedes marcar que se anulen todos.
+- **Un entorno que exige aprobación no acepta cambios de un token**, aunque sea de escritura.
 - **Evita `zek pull`** en CI: deja una copia en claro en el disco. `zek run` no.

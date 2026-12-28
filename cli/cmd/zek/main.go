@@ -51,6 +51,8 @@ func (a *app) explain(err error) string {
 		return "el Service Token no es válido, ha caducado o se ha revocado. Crea otro en la web"
 	case client.IsCode(err, "unauthorized"), client.IsCode(err, "session_expired"):
 		return fmt.Sprintf("tu sesión ha terminado. Vuelve a entrar con: zek login %s", a.server)
+	case client.IsCode(err, "approval_required"):
+		return "el entorno exige que otra persona apruebe los cambios. Vuelve a intentarlo para enviarlo como propuesta"
 	case client.IsCode(err, "stale"):
 		return msg + " No se ha guardado nada."
 	}
@@ -82,7 +84,7 @@ En CI/CD define ZEK_SERVER y ZEK_TOKEN (o ZEK_TOKEN_FILE) y usa zek run.`,
 		RunE: func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
 	}
 	root.PersistentFlags().StringVar(&a.caCert, "ca-cert", os.Getenv("ZEK_CA_CERT"), "`archivo` PEM de la única autoridad en la que confiar (o ZEK_CA_CERT)")
-	root.AddCommand(a.loginCmd(), a.logoutCmd(), a.statusCmd(), a.initCmd(), a.runCmd(), a.secretsCmd(), a.pullCmd(), a.pushCmd())
+	root.AddCommand(a.loginCmd(), a.logoutCmd(), a.statusCmd(), a.initCmd(), a.runCmd(), a.secretsCmd(), a.pullCmd(), a.pushCmd(), a.diffCmd(), a.scanCmd())
 	root.CompletionOptions.HiddenDefaultCmd = true
 	root.SetHelpCommand(&cobra.Command{Hidden: true})
 	root.SetUsageTemplate(usage)
@@ -90,6 +92,7 @@ En CI/CD define ZEK_SERVER y ZEK_TOKEN (o ZEK_TOKEN_FILE) y usa zek run.`,
 	root.SetFlagErrorFunc(func(c *cobra.Command, err error) error {
 		return fmt.Errorf("opción no válida (%w). Consulta «%s --help»", err, c.CommandPath())
 	})
+	root.AddCommand(a.mcpCmd())
 	spanish(root)
 	return root
 }

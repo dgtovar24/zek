@@ -28,9 +28,11 @@ cosign verify ghcr.io/dgtovar24/zek:1.0.0 \
 
 Para usarla en lugar de construirla, añade `ZEK_IMAGE=ghcr.io/dgtovar24/zek:1.0.0@sha256:…` a `deploy/.env`, con el resumen que muestra `cosign`, y arranca con `docker compose up -d --no-build`. Fijar el resumen impide que alguien cambie la imagen bajo la misma etiqueta.
 
+El operador de Kubernetes se comprueba igual, con `ghcr.io/dgtovar24/zek-operator:1.1.0`. El archivo `zek_kubernetes.yaml` de cada versión está en `SHA256SUMS` y fija esa imagen por su resumen.
+
 ## Componentes
 
-Cada versión incluye las listas de componentes en formato CycloneDX: `zek_image.cdx.json`, `zek_cli.cdx.json`, `zek_web.cdx.json` y `zek_desktop.cdx.json`. La de la imagen va además firmada junto a ella:
+Cada versión incluye las listas de componentes en formato CycloneDX: `zek_image.cdx.json`, `zek_operator.cdx.json`, `zek_cli.cdx.json`, `zek_web.cdx.json` y `zek_desktop.cdx.json`. La de la imagen va además firmada junto a ella:
 
 ```sh
 cosign verify-attestation ghcr.io/dgtovar24/zek:1.0.0 --type cyclonedx \

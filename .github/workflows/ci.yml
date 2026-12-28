@@ -26,7 +26,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        module: [backend, cli]
+        module: [backend, cli, cli/operator]
     defaults:
       run:
         working-directory: ${{ matrix.module }}
@@ -56,6 +56,14 @@ jobs:
         if: matrix.module == 'backend'
         working-directory: .
         run: GOFLAGS=-race make test-backend
+      - name: Recurso ZekSecret sin regenerar
+        if: matrix.module == 'cli/operator'
+        working-directory: .
+        run: make crd && git diff --exit-code
+      - name: Pruebas con la API de Kubernetes
+        if: matrix.module == 'cli/operator'
+        working-directory: .
+        run: GOFLAGS=-race make test-operator
       - name: golangci-lint
         run: go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0 run
       - name: govulncheck
@@ -178,6 +186,30 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  kubernetes:
+    name: Operador de Kubernetes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: cli/operator/go.mod
+          cache-dependency-path: cli/operator/go.sum
+      - run: go install sigs.k8s.io/kind@v0.33.0
+      - run: make image image-operator
+      - name: Clúster y servidor reales
+        run: deploy/kubernetes/e2e.sh
+      - name: Vulnerabilidades de la imagen
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock:ro \
+            "$TRIVY" image --no-progress --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed --scanners vuln,secret zek-operator:local
+        env:
+          # Trivy 0.77.0, fijada por contenido.
+          TRIVY: ghcr.io/aquasecurity/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+
   repo:
     name: Secretos y configuración
     runs-on: ubuntu-24.04
@@ -195,6 +227,6 @@ jobs:
         run: go run github.com/zricethezav/gitleaks/v8@v8.30.1 git --redact --verbose
       - name: actionlint
         run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
-      - name: Dockerfile
-        run: docker run --rm -v "$PWD:/src:ro" "$TRIVY" config --exit-code 1 --severity HIGH,CRITICAL /src/deploy
+      - name: Dockerfile y manifiestos
+        run: docker run --rm -v "$PWD:/src:ro" "$TRIVY" config --ignorefile /src/.trivyignore.yaml --exit-code 1 --severity HIGH,CRITICAL /src/deploy
         env: *trivy

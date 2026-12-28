@@ -1,13 +1,14 @@
 import { v7 as uuidv7 } from 'uuid';
 import {
-  type Bytes, concat, createToken, type EnvRef, equal, fingerprint, fromBase64, importAes, IntegrityError, newEnvKey, openSecret, type PublicKeys, releaseShare,
-  sealSecret, type SecretData, signPin, toBase64, unwrapEnvKey, verifyIdentity, verifyPin, verifyQuorum, wrapEnvKey, wrapForQuorum,
+  type Bytes, concat, createToken, type EnvRef, equal, fingerprint, fromBase64, importAes, IntegrityError, newEnvKey, openNote, openPersonal, openSecret, type PublicKeys,
+  releaseShare, sealNote, sealPersonal, sealSecret, sealTokenLink, type SecretData, signPin, toBase64, unwrapEnvKey, verifyIdentity, verifyPin, verifyQuorum, verifyTokenKey,
+  wrapEnvKey, wrapForQuorum,
 } from '../crypto';
 import { type TrustRequest, useUi } from '../stores/ui';
 import { requireIdentity } from '../stores/vault';
 import { api, ApiError } from './client';
 import { queryClient, VAULT } from './query';
-import type { B64, Environment, Me, Member, Person, Pin, Quorum, SecretDto, Signer, VersionDto, WrapDto } from './types';
+import type { B64, BatchDto, ChangeDto, Environment, Me, Member, Person, PersonalDto, Pin, Quorum, SecretDto, Signer, TrashDto, VersionDto, WrapDto } from './types';
 
 /** La clave pública de una persona no es la que este usuario fijó. */
 export class KeyChangedError extends Error {
@@ -182,6 +183,7 @@ export interface EnvDraft {
   name: string;
   slug: string;
   protected: boolean;
+  require_approval?: boolean;
 }
 
 /** Genera la clave de un entorno nuevo y la envuelve para quien lo crea. */
@@ -265,17 +267,24 @@ export const openEnvironment = (org: string, project: string, env: string): Prom
 export interface Changes {
   create?: SecretData[];
   update?: { id: string; version: number; data: SecretData }[];
+  /** A la papelera. */
   remove?: string[];
-  confirm?: string;
+  /** De la papelera. */
+  restore?: string[];
 }
 
-export async function saveSecrets(env: OpenEnvironment, c: Changes): Promise<void> {
+async function sealBatch(env: OpenEnvironment, c: Changes, confirm: string): Promise<BatchDto> {
   const { ref, key } = env;
   const seal = async (id: string, version: number, d: SecretData) => toBase64(await sealSecret(key, ref, id, version, d));
   const create = await Promise.all((c.create ?? []).map(async (d) => { const id = uuidv7(); return { id, ciphertext: await seal(id, 1, d) }; }));
   const update = await Promise.all((c.update ?? []).map(async (u) => ({ id: u.id, version: u.version + 1, ciphertext: await seal(u.id, u.version + 1, u.data) })));
-  await api('POST', `${envPath(ref.org, ref.project, ref.env)}/secrets`, { key_version: ref.keyVersion, confirm: c.confirm ?? '', create, update, delete: c.remove ?? [] });
+  return { key_version: ref.keyVersion, confirm, create, update, delete: c.remove ?? [], restore: c.restore ?? [] };
 }
+
+const pathOf = ({ org, project, env }: EnvRef) => envPath(org, project, env);
+
+export const saveSecrets = async (env: OpenEnvironment, c: Changes, confirm: string): Promise<void> =>
+  api('POST', `${pathOf(env.ref)}/secrets`, await sealBatch(env, c, confirm));
 
 export interface SecretVersion {
   version: number;
@@ -297,6 +306,119 @@ export async function loadVersions(env: OpenEnvironment, id: string): Promise<Se
   );
 }
 
+// -------------------------------------------------------------------- Papelera
+
+export interface Trashed {
+  id: string;
+  key: string;
+  deletedAt: string;
+  deletedBy: string;
+  purgeAt: string;
+}
+
+/** Los secretos borrados, el último primero. Los dañados se omiten. */
+export async function loadTrash(env: OpenEnvironment): Promise<Trashed[]> {
+  const rows = await api<TrashDto[]>('GET', `${pathOf(env.ref)}/trash`);
+  const out = await Promise.all(
+    rows.map(async (s) => {
+      const data = await openSecret(env.key, fromBase64(s.ciphertext), env.ref, s.id, s.version).catch(() => null);
+      return data ? [{ id: s.id, key: data.key, deletedAt: s.deleted_at, deletedBy: s.deleted_by, purgeAt: s.purge_at }] : [];
+    }),
+  );
+  return out.flat().sort((a, b) => b.deletedAt.localeCompare(a.deletedAt));
+}
+
+export const purgeTrash = (ref: EnvRef, ids: string[], confirm: string): Promise<void> => api('POST', `${pathOf(ref)}/trash/purge`, { ids, confirm });
+
+// ---------------------------------------------------------- Propuestas de cambio
+
+export async function proposeSecrets(env: OpenEnvironment, c: Changes, note: string): Promise<void> {
+  const id = uuidv7();
+  const batch = await sealBatch(env, c, '');
+  await api('POST', `${pathOf(env.ref)}/changes`, { id, note: note ? toBase64(await sealNote(env.key, env.ref, id, note)) : null, batch });
+}
+
+export interface ProposedItem {
+  id: string;
+  kind: 'create' | 'update' | 'delete' | 'restore';
+  key: string;
+  before: SecretData | null;
+  after: SecretData | null;
+  /** El secreto cambió después de la propuesta: ya no se puede aplicar. */
+  stale: boolean;
+}
+
+export interface Proposal {
+  id: string;
+  authorId: string;
+  author: string;
+  createdAt: string;
+  note: string;
+  items: ProposedItem[];
+}
+
+/** Descifra las propuestas abiertas y las compara con lo que hay ahora. */
+export async function loadChanges(env: OpenEnvironment): Promise<Proposal[]> {
+  const { ref, key } = env;
+  const rows = await api<ChangeDto[]>('GET', `${pathOf(ref)}/changes`);
+  const trash = rows.some((c) => c.batch.restore?.length) ? await loadTrash(env) : [];
+  const now = new Map(env.secrets.map((s) => [s.id, s]));
+  return Promise.all(
+    rows.map(async (c) => {
+      if (c.key_version !== ref.keyVersion || c.batch.key_version !== ref.keyVersion) throw new IntegrityError();
+      const items = await Promise.all<ProposedItem>([
+        ...(c.batch.create ?? []).map(async (s) => {
+          const after = await openSecret(key, fromBase64(s.ciphertext), ref, s.id, 1);
+          return { id: s.id, kind: 'create' as const, key: after.key, before: null, after, stale: env.secrets.some((x) => x.key === after.key) };
+        }),
+        ...(c.batch.update ?? []).map(async (s) => {
+          const after = await openSecret(key, fromBase64(s.ciphertext), ref, s.id, s.version);
+          const before = now.get(s.id);
+          return { id: s.id, kind: 'update' as const, key: before?.key ?? after.key, before: before ?? null, after, stale: before?.version !== s.version - 1 };
+        }),
+        ...(c.batch.delete ?? []).map((id) => {
+          const before = now.get(id);
+          return Promise.resolve({ id, kind: 'delete' as const, key: before?.key ?? 'Secreto que ya no existe', before: before ?? null, after: null, stale: !before });
+        }),
+        ...(c.batch.restore ?? []).map((id) => {
+          const old = trash.find((t) => t.id === id);
+          return Promise.resolve({ id, kind: 'restore' as const, key: old?.key ?? 'Secreto que ya no está en la papelera', before: null, after: null, stale: !old || env.secrets.some((x) => x.key === old.key) });
+        }),
+      ]);
+      const note = c.note ? await openNote(key, ref, c.id, fromBase64(c.note)) : '';
+      return { id: c.id, authorId: c.proposed_by, author: c.proposed_name, createdAt: c.created_at, note, items };
+    }),
+  );
+}
+
+export const approveChange = (ref: EnvRef, id: string, confirm: string): Promise<void> => api('POST', `${pathOf(ref)}/changes/${id}/approve`, { confirm });
+/** La retira su autor o la rechaza otra persona. */
+export const closeChange = (ref: EnvRef, id: string): Promise<void> => api('POST', `${pathOf(ref)}/changes/${id}/close`);
+
+// ---------------------------------------------------------- Valores personales
+
+export interface Personal {
+  version: number;
+  values: Record<string, string>;
+}
+
+/** Valores que solo ve esta persona y que sustituyen a los del equipo en su equipo. */
+export async function loadPersonal(org: string, project: string, env: string): Promise<Personal> {
+  const p = await api<PersonalDto>('GET', `${envPath(org, project, env)}/personal`);
+  rejectRollback(`personal ${env}`, p.version);
+  if (p.version === 0) return { version: 0, values: {} };
+  const e = { ephemeralKey: fromBase64(p.ephemeral_key), ciphertext: fromBase64(p.ciphertext) };
+  // El sobre no depende de la clave del entorno: rotarla no lo toca.
+  const values = await openPersonal(requireIdentity(), e, fromBase64(p.signature), { org, project, env, keyVersion: 0 }, (await me()).id, p.version);
+  return { version: p.version, values };
+}
+
+export async function savePersonal(org: string, project: string, env: string, now: Personal, values: Record<string, string>): Promise<void> {
+  const version = now.version + 1;
+  const s = await sealPersonal(requireIdentity(), values, { org, project, env, keyVersion: 0 }, (await me()).id, version);
+  await api('PUT', `${envPath(org, project, env)}/personal`, { version, ephemeral_key: toBase64(s.ephemeralKey), ciphertext: toBase64(s.ciphertext), signature: toBase64(s.signature) });
+}
+
 // -------------------------------------------------------------------- Rotación
 
 interface RotationMaterial {
@@ -304,19 +426,38 @@ interface RotationMaterial {
   wrap: WrapDto;
   versions: { id: string; version: number; key_version: number; ciphertext: B64; current: boolean }[];
   holders: string[];
+  tokens: { id: string; public_id: string; name: string; enc_public_key: B64 | null; key_signature: B64 | null; signer: Signer | null }[];
 }
 
 export interface Rotated {
   payload: unknown;
   /** Claves que se podían leer con la clave retirada. */
   exposed: string[];
+  /** Service Tokens que dejan de funcionar. */
+  revoked: string[];
+}
+
+export interface RotationOptions {
+  /** Quién pierde el acceso. Sus tokens los revoca el servidor. */
+  exclude?: string;
+  revokeTokens?: boolean;
+}
+
+/** Da la clave nueva a un Service Token, si quien lo creó responde de su clave pública. */
+async function linkToken(t: RotationMaterial['tokens'][number], from: EnvRef, to: EnvRef, oldRaw: Bytes, newRaw: Bytes) {
+  if (!t.signer || !t.enc_public_key || !t.key_signature) return null;
+  const pub = fromBase64(t.enc_public_key);
+  if (!(await verifyTokenKey(fromBase64(t.signer.sign_public_key), from, pub, t.public_id, fromBase64(t.key_signature)))) return null;
+  await ensureTrusted(t.signer, 'signer');
+  const e = await sealTokenLink(pub, oldRaw, newRaw, to, t.public_id);
+  return { id: t.id, ephemeral_key: toBase64(e.ephemeralKey), ciphertext: toBase64(e.ciphertext) };
 }
 
 /**
  * Genera la clave v(n+1), vuelve a cifrar todas las versiones y la envuelve
  * para quienes la conservan. Todo ocurre en este navegador.
  */
-export async function prepareRotation(org: string, project: string, env: string, members: Member[], exclude?: string): Promise<Rotated> {
+export async function prepareRotation(org: string, project: string, env: string, members: Member[], { exclude, revokeTokens }: RotationOptions = {}): Promise<Rotated> {
   const m = await api<RotationMaterial>('GET', `${envPath(org, project, env)}/rotation`);
   const user = await me();
   const from: EnvRef = { org, project, env, keyVersion: m.key_version };
@@ -343,9 +484,21 @@ export async function prepareRotation(org: string, project: string, env: string,
           return wrapDto(to, newRaw, id, await trustedKey(p));
         }),
     );
+    const tokens = [];
+    const revokedTokens = [];
+    const revoked = [];
+    for (const t of m.tokens) {
+      const link = revokeTokens || (exclude && t.signer?.id === exclude) ? null : await linkToken(t, from, to, oldRaw, newRaw);
+      if (link) tokens.push(link);
+      else {
+        revokedTokens.push(t.id);
+        revoked.push(t.name);
+      }
+    }
     return {
-      payload: { environment_id: env, key_version: to.keyVersion, secrets, wraps, recovery_wrap: await quorumWrap(to, newRaw) },
+      payload: { environment_id: env, key_version: to.keyVersion, secrets, wraps, recovery_wrap: await quorumWrap(to, newRaw), tokens, revoke_tokens: revokedTokens },
       exposed: [...exposed].sort(),
+      revoked,
     };
   } finally {
     oldRaw.fill(0);
@@ -382,9 +535,10 @@ export interface TokenDraft {
 
 export const createServiceToken = (org: string, project: string, d: TokenDraft): Promise<string> =>
   withRawKey(org, project, d.environment_id, async (raw, ref) => {
-    const t = await createToken(raw, ref);
+    const t = await createToken(requireIdentity(), raw, ref);
     await api('POST', `/orgs/${org}/projects/${project}/tokens`, {
       ...d, public_id: t.publicId, auth_hash: toBase64(t.authHash), wrapped_key: toBase64(t.wrappedKey), key_version: ref.keyVersion,
+      enc_public_key: toBase64(t.publicKey), key_signature: toBase64(t.signature),
     });
     return t.token;
   });

@@ -2,15 +2,16 @@ import { Alert, Autocomplete, Checkbox, FormControlLabel, List, ListItem, ListIt
 import { useState } from 'react';
 import type { Environment } from '../../api/types';
 import type { Secret } from '../../api/vault';
+import { resolver } from '../../shared/lib/refs';
 import { formatEnv } from '../../shared/lib/dotenv';
 import { saveText, slugify } from '../../shared/lib/files';
 import { plural } from '../../shared/lib/format';
 import { FormDialog } from '../../shared/ui/dialogs';
-import { type Confirmations, ConfirmProtected, isConfirmed } from '../../shared/ui/env';
+import { canChange, type Confirmations, ConfirmChanges } from '../../shared/ui/env';
 import { notify } from '../../stores/ui';
 import { useProjectContext } from '../projects/ProjectLayout';
 import { plan, type Policy } from './logic';
-import { useWriter } from './useWriter';
+import { announce, useWriter } from './useWriter';
 
 interface Props {
   env: Environment;
@@ -32,16 +33,16 @@ export function DeleteSecretsDialog({ env, secrets, onClose, onDone }: Props) {
   const [confirm, setConfirm] = useState<Confirmations>({});
   const submit = async () => {
     const ids = new Set(secrets.map((s) => s.id));
-    const n = await apply([env], (o) => ({ remove: o.secrets.filter((s) => ids.has(s.id)).map((s) => s.id) }));
+    const done = await apply([env], (o) => ({ remove: o.secrets.filter((s) => ids.has(s.id)).map((s) => s.id) }), confirm);
     onDone?.();
     onClose();
-    notify(`${plural(n, 'secreto eliminado', 'secretos eliminados')}.`);
+    announce(done, (n) => `${plural(n, 'secreto')} en la papelera.`);
   };
   return (
-    <FormDialog title={secrets.length === 1 ? `¿Eliminar ${secrets[0]?.key ?? ''}?` : `¿Eliminar ${secrets.length} secretos?`} submit="Eliminar" danger disabled={!isConfirmed([env], confirm)} onClose={onClose} onSubmit={submit}>
-      <Alert severity="error">No se puede deshacer: también se borra su historial en {env.name}.</Alert>
+    <FormDialog title={secrets.length === 1 ? `¿Eliminar ${secrets[0]?.key ?? ''}?` : `¿Eliminar ${secrets.length} secretos?`} submit="Eliminar" danger disabled={!canChange([env], confirm)} onClose={onClose} onSubmit={submit}>
+      <Typography>Los programas dejarán de {secrets.length === 1 ? 'recibirlo' : 'recibirlos'}. {secrets.length === 1 ? 'Pasa' : 'Pasan'} a la papelera de {env.name}, con su historial, y se {secrets.length === 1 ? 'borra' : 'borran'} para siempre a los 30 días.</Typography>
       {secrets.length > 1 && <Names secrets={secrets} />}
-      <ConfirmProtected envs={[env]} value={confirm} onChange={setConfirm} />
+      <ConfirmChanges envs={[env]} value={confirm} onChange={setConfirm} />
     </FormDialog>
   );
 }
@@ -53,35 +54,35 @@ export function TagSecretsDialog({ env, secrets, tags, onClose, onDone }: Props 
   const name = tag.trim();
   const submit = async () => {
     const ids = new Set(secrets.map((s) => s.id));
-    const n = await apply([env], (o) => plan(o.secrets, o.secrets.filter((s) => ids.has(s.id)).map((s) => ({ ...s, tags: [...new Set([...s.tags, name])] }))));
+    const done = await apply([env], (o) => plan(o.secrets, o.secrets.filter((s) => ids.has(s.id)).map((s) => ({ ...s, tags: [...new Set([...s.tags, name])] }))), confirm);
     onDone?.();
     onClose();
-    notify(`Etiqueta «${name}» añadida a ${plural(n, 'secreto')}.`);
+    announce(done, (n) => `Etiqueta «${name}» añadida a ${plural(n, 'secreto')}.`);
   };
   return (
-    <FormDialog title={`Etiquetar ${plural(secrets.length, 'secreto')}`} submit="Añadir etiqueta" disabled={!name || name.length > 40 || !isConfirmed([env], confirm)} onClose={onClose} onSubmit={submit}>
+    <FormDialog title={`Etiquetar ${plural(secrets.length, 'secreto')}`} submit="Añadir etiqueta" disabled={!name || name.length > 40 || !canChange([env], confirm)} onClose={onClose} onSubmit={submit}>
       <Autocomplete freeSolo options={tags} inputValue={tag} onInputChange={(_, v) => setTag(v)} renderInput={(p) => <TextField {...p} label="Etiqueta" autoFocus helperText="Las etiquetas se cifran con el secreto." />} />
-      <ConfirmProtected envs={[env]} value={confirm} onChange={setConfirm} />
+      <ConfirmChanges envs={[env]} value={confirm} onChange={setConfirm} />
     </FormDialog>
   );
 }
 
-export function CopySecretsDialog({ env, secrets, onClose, onDone }: Props) {
+export function CopySecretsDialog({ env, secrets, to: suggested, onClose, onDone }: Props & { to?: string }) {
   const project = useProjectContext();
   const { apply } = useWriter();
   const others = project.environments.filter((e) => e.id !== env.id && e.can_write && e.has_key);
-  const [target, setTarget] = useState(others[0]?.id ?? '');
+  const [target, setTarget] = useState((others.find((e) => e.id === suggested) ?? others[0])?.id ?? '');
   const [policy, setPolicy] = useState<Policy>('skip');
   const [confirm, setConfirm] = useState<Confirmations>({});
   const to = others.filter((e) => e.id === target);
   const submit = async () => {
-    const n = await apply(to, (o) => plan(o.secrets, secrets, policy));
+    const done = await apply(to, (o) => plan(o.secrets, secrets, policy), confirm);
     onDone?.();
     onClose();
-    notify(n ? `${plural(n, 'secreto')} en ${to[0]?.name ?? ''}, cifrados con su propia clave.` : 'No había nada que copiar.');
+    announce(done, (n) => `${plural(n, 'secreto')} en ${to[0]?.name ?? ''}, cifrados con su propia clave.`, 'No había nada que copiar.');
   };
   return (
-    <FormDialog title={`Copiar ${plural(secrets.length, 'secreto')} a otro entorno`} submit="Cifrar y copiar" disabled={!target || !isConfirmed(to, confirm)} onClose={onClose} onSubmit={submit}>
+    <FormDialog title={`Copiar ${plural(secrets.length, 'secreto')} a otro entorno`} submit="Cifrar y copiar" disabled={!target || !canChange(to, confirm)} onClose={onClose} onSubmit={submit}>
       {others.length === 0 ? (
         <Alert severity="info">No hay otro entorno en el que puedas escribir.</Alert>
       ) : (
@@ -93,7 +94,7 @@ export function CopySecretsDialog({ env, secrets, onClose, onDone }: Props) {
             <MenuItem value="skip">Omitir existentes</MenuItem>
             <MenuItem value="overwrite">Sobrescribir existentes</MenuItem>
           </TextField>
-          <ConfirmProtected envs={to} value={confirm} onChange={setConfirm} />
+          <ConfirmChanges envs={to} value={confirm} onChange={setConfirm} />
         </>
       )}
     </FormDialog>
@@ -103,11 +104,11 @@ export function CopySecretsDialog({ env, secrets, onClose, onDone }: Props) {
 export function ExportDialog({ env, secrets, onClose }: Props) {
   const project = useProjectContext();
   const [understood, setUnderstood] = useState(false);
-  const submit = () => {
-    saveText(formatEnv(secrets), `${slugify(project.name) || 'zek'}.${env.slug}.env`);
+  const submit = async () => { // eslint-disable-line @typescript-eslint/require-await -- si una referencia falla, lo enseña el diálogo
+    const value = resolver(secrets);
+    saveText(formatEnv(secrets.map((s) => ({ key: s.key, value: value(s.key) }))), `${slugify(project.name) || 'zek'}.${env.slug}.env`);
     onClose();
     notify('Archivo descargado sin cifrar. Bórralo cuando termines.');
-    return Promise.resolve();
   };
   return (
     <FormDialog title={`Exportar ${env.name} sin cifrar`} submit="Descargar .env" disabled={!understood} onClose={onClose} onSubmit={submit}>

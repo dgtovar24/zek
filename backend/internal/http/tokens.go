@@ -1,6 +1,9 @@
 package http
 
 import (
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"regexp"
 	"strings"
@@ -8,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/dgtovar24/zek/backend/internal/auth"
 	"github.com/dgtovar24/zek/backend/internal/database"
 	"github.com/dgtovar24/zek/backend/internal/database/db"
 	"github.com/dgtovar24/zek/backend/internal/domain"
@@ -24,7 +28,7 @@ func (s *Server) listTokens(_ http.ResponseWriter, r *http.Request) (any, error)
 		rows, err := q.ListTokens(r.Context(), db.ListTokensParams{OrgID: o.org.ID, ProjectID: a.ProjectID})
 		for _, t := range rows {
 			out = append(out, map[string]any{"id": t.ID, "public_id": t.PublicID, "environment_id": t.EnvironmentID, "name": t.Name, "can_write": t.CanWrite, "ip_allowlist": t.IpAllowlist,
-				"created_at": t.CreatedAt, "expires_at": t.ExpiresAt, "last_used_at": t.LastUsedAt, "created_by": t.CreatedByName})
+				"created_at": t.CreatedAt, "expires_at": t.ExpiresAt, "last_used_at": t.LastUsedAt, "survives_rotation": t.SurvivesRotation, "created_by": t.CreatedByName})
 		}
 		return err
 	})
@@ -42,6 +46,8 @@ func (s *Server) createToken(_ http.ResponseWriter, r *http.Request) (any, error
 		AuthHash      []byte    `json:"auth_hash"`
 		WrappedKey    []byte    `json:"wrapped_key"`
 		KeyVersion    int32     `json:"key_version"`
+		EncPublicKey  []byte    `json:"enc_public_key"`
+		KeySignature  []byte    `json:"key_signature"`
 		IPAllowlist   []string  `json:"ip_allowlist"`
 		ExpiresInDays int       `json:"expires_in_days"`
 	}](r)
@@ -51,7 +57,7 @@ func (s *Server) createToken(_ http.ResponseWriter, r *http.Request) (any, error
 	if err := text("Nombre", in.Name, 1, 64); err != nil {
 		return nil, err
 	}
-	if !publicIDRe.MatchString(in.PublicID) || len(in.AuthHash) != 32 || len(in.WrappedKey) != 60 {
+	if !publicIDRe.MatchString(in.PublicID) || len(in.AuthHash) != 32 || len(in.WrappedKey) != 60 || len(in.EncPublicKey) != 32 {
 		return nil, domain.Invalid("El token no tiene el formato esperado.")
 	}
 	if in.ExpiresInDays < 1 || in.ExpiresInDays > 365 {
@@ -77,8 +83,11 @@ func (s *Server) createToken(_ http.ResponseWriter, r *http.Request) (any, error
 		if e.KeyVersion != in.KeyVersion {
 			return domain.ErrStale
 		}
+		if !auth.Verify(o.p.user.SignPublicKey, in.KeySignature, domain.TokenKeyMessage(o.org.ID, a.ProjectID, e.ID, in.EncPublicKey, in.PublicID)) {
+			return domain.Invalid("La firma de la clave del token no es válida.")
+		}
 		err = q.CreateToken(r.Context(), db.CreateTokenParams{ID: id, PublicID: in.PublicID, OrgID: o.org.ID, ProjectID: a.ProjectID, EnvironmentID: e.ID, Name: strings.TrimSpace(in.Name),
-			CanWrite: in.CanWrite, AuthHash: in.AuthHash, WrappedKey: in.WrappedKey, KeyVersion: in.KeyVersion, IpAllowlist: cidrs, CreatedBy: &o.p.user.ID, ExpiresAt: expires})
+			CanWrite: in.CanWrite, AuthHash: in.AuthHash, WrappedKey: in.WrappedKey, KeyVersion: in.KeyVersion, EncPublicKey: in.EncPublicKey, KeySignature: in.KeySignature, IpAllowlist: cidrs, CreatedBy: &o.p.user.ID, ExpiresAt: expires})
 		if err != nil {
 			return uniqueID(err)
 		}
@@ -115,7 +124,10 @@ func (s *Server) tokenTx(r *http.Request, fn func(q *db.Queries, t *db.ServiceTo
 	return s.store.Tx(r.Context(), database.Scope{OrgID: t.OrgID}, func(q *db.Queries) error { return fn(q, t) })
 }
 
-func (s *Server) tokenEnvironment(_ http.ResponseWriter, r *http.Request) (any, error) {
+// tokenEnvironment entrega el entorno del token. Si el cliente ya tiene esa
+// misma respuesta (If-None-Match), no la repite ni anota una lectura: así el
+// operador de Kubernetes puede preguntar a menudo sin llenar la auditoría.
+func (s *Server) tokenEnvironment(w http.ResponseWriter, r *http.Request) (any, error) {
 	var out map[string]any
 	err := s.tokenTx(r, func(q *db.Queries, t *db.ServiceToken) error {
 		e, err := q.LockEnvironmentShared(r.Context(), db.LockEnvironmentSharedParams{OrgID: t.OrgID, ProjectID: t.ProjectID, ID: t.EnvironmentID})
@@ -130,8 +142,26 @@ func (s *Server) tokenEnvironment(_ http.ResponseWriter, r *http.Request) (any, 
 		if err != nil {
 			return err
 		}
+		rot, err := q.ListTokenLinks(r.Context(), db.ListTokenLinksParams{OrgID: t.OrgID, TokenID: t.ID})
+		if err != nil {
+			return err
+		}
+		links := []map[string]any{}
+		for _, l := range rot {
+			links = append(links, map[string]any{"key_version": l.KeyVersion, "ephemeral_key": l.EphemeralKey, "ciphertext": l.Ciphertext})
+		}
 		out = map[string]any{"org_id": t.OrgID, "project_id": t.ProjectID, "project_name": p.Name, "environment_id": e.ID, "environment_slug": e.Slug, "protected": e.Protected,
-			"can_write": t.CanWrite, "key_version": e.KeyVersion, "wrapped_key": t.WrappedKey, "secrets": secretsJSON(rows)}
+			"can_write": t.CanWrite, "key_version": e.KeyVersion, "wrapped_key": t.WrappedKey, "wrap_key_version": t.KeyVersion, "key_links": links, "require_approval": e.RequireApproval, "secrets": secretsJSON(rows)}
+		raw, err := json.Marshal(out)
+		if err != nil {
+			return err
+		}
+		etag := fmt.Sprintf(`"%x"`, sha256.Sum256(raw))
+		// Un proxy que comprime puede haberlo marcado como débil.
+		if strings.TrimPrefix(r.Header.Get("If-None-Match"), "W/") == etag {
+			return errNotModified
+		}
+		w.Header().Set("ETag", etag)
 		return domain.Record(r.Context(), q, t.OrgID, s.actor(r), domain.Event{Action: domain.ActSecretRead, ResourceType: "environment", ResourceID: e.ID.String(), ProjectID: &t.ProjectID, EnvironmentID: &e.ID, Metadata: map[string]any{"count": len(rows)}})
 	})
 	return out, err
@@ -149,6 +179,6 @@ func (s *Server) tokenBatch(_ http.ResponseWriter, r *http.Request) (any, error)
 		if !t.CanWrite {
 			return domain.ErrForbidden
 		}
-		return s.applyBatch(r, q, t.OrgID, t.ProjectID, t.EnvironmentID, in)
+		return s.applyBatch(r, q, t.OrgID, t.ProjectID, t.EnvironmentID, in, nil)
 	})
 }

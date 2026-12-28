@@ -58,6 +58,9 @@ func New(cfg *config.Config, store *database.Store, c *cache.Cache, log *slog.Lo
 	return &Server{cfg, store, c, keys, wa, log}, nil
 }
 
+// errNotModified responde 304: el cliente ya tiene esa misma respuesta.
+var errNotModified = errors.New("sin cambios")
+
 // handler devuelve el cuerpo JSON de la respuesta, o nil para un 204.
 type handler func(w http.ResponseWriter, r *http.Request) (any, error)
 
@@ -65,6 +68,10 @@ func (s *Server) h(limit int64, fn handler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		body, err := fn(w, r)
+		if errors.Is(err, errNotModified) {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
 		if err != nil {
 			s.fail(w, r, err)
 			return
@@ -300,6 +307,14 @@ func (s *Server) orgRoutes(r chi.Router) {
 		r.Get("/environments/{envID}/secrets", s.h(defaultBody, s.listSecrets))
 		r.Post("/environments/{envID}/secrets", s.h(batchBody, s.batchSecrets))
 		r.Get("/environments/{envID}/secrets/{secretID}/versions", s.h(defaultBody, s.secretVersions))
+		r.Get("/environments/{envID}/trash", s.h(defaultBody, s.listTrash))
+		r.Post("/environments/{envID}/trash/purge", s.h(defaultBody, s.purgeTrash))
+		r.Get("/environments/{envID}/personal", s.h(defaultBody, s.getPersonal))
+		r.Put("/environments/{envID}/personal", s.h(defaultBody, s.putPersonal))
+		r.Get("/environments/{envID}/changes", s.h(defaultBody, s.listChanges))
+		r.Post("/environments/{envID}/changes", s.h(batchBody, s.proposeChange))
+		r.Post("/environments/{envID}/changes/{changeID}/approve", s.h(defaultBody, s.approveChange))
+		r.Post("/environments/{envID}/changes/{changeID}/close", s.h(defaultBody, s.closeChange))
 		r.Get("/environments/{envID}/rotation", s.h(defaultBody, s.rotationMaterial))
 		r.Post("/environments/{envID}/rotation", s.h(rotateBody, s.rotate))
 		r.Get("/members", s.h(defaultBody, s.listProjectMembers))

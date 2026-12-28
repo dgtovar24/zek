@@ -1,7 +1,8 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createInterface } from 'node:readline';
 import { ANA, expect, secret, test } from './zek';
 
 const url = process.env.ZEK_E2E_URL ?? '';
@@ -39,9 +40,34 @@ test('la web y la CLI cifran igual', async ({ ana }) => {
     expect(run).toMatchObject({ code: 3, out: `${web}|${cli}` });
 
     writeFileSync(join(dir, 'x.env'), `NUEVA=1\nWEB='${web}'\n`);
-    expect(zek(['push', 'x.env', '--prune', '--yes']).err).toContain('1 creado, 1 borrado');
+    expect(zek(['push', 'x.env', '--prune', '--yes']).err).toContain('1 creado, 1 a la papelera');
     expect(zek(['push', 'x.env', '--env', 'prod', '--yes'])).toMatchObject({ code: 1 }); // protegido
     expect(zek(['push', 'x.env', '--env', 'prod', '--confirm', 'prod'])).toMatchObject({ code: 0 });
+  });
+
+  await test.step('un agente de IA ve los nombres, pero no los valores', async () => {
+    const mcp = spawn(process.env.ZEK_E2E_CLI ?? 'zek', ['mcp', '--env', 'dev'], {
+      cwd: dir, stdio: ['pipe', 'pipe', 'inherit'], env: { PATH: process.env.PATH ?? '', XDG_CONFIG_HOME: join(dir, 'config'), ZEK_KEYRING: 'file' },
+    });
+    const lines = createInterface({ input: mcp.stdout })[Symbol.asyncIterator]();
+    let seen = '';
+    const send = (message: object) => mcp.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
+    const call = async (method: string, params: object) => {
+      send({ id: 1, method, params });
+      const line = String((await lines.next()).value);
+      seen += line;
+      return line;
+    };
+    await call('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e', version: '1' } });
+    send({ method: 'notifications/initialized' });
+    const names = await call('tools/call', { name: 'list_secrets', arguments: {} });
+    expect(names).toContain('"name":"NUEVA"');
+    expect(names).toContain('"name":"WEB"');
+    expect(await call('tools/call', { name: 'list_secrets', arguments: { environment: 'prod' } })).toContain('no da acceso a «prod»');
+    expect(seen).not.toContain('escrito en la web');
+    const closed = new Promise((resolve) => mcp.once('close', resolve));
+    mcp.stdin.end();
+    expect(await closed).toBe(0);
   });
 
   await test.step('con un Service Token creado en la web', async () => {

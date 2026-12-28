@@ -1,4 +1,4 @@
-# 0011. La app de escritorio lleva la web dentro
+# 0017. La app de escritorio lleva la web dentro
 
 **Contexto.** La página la sirve el mismo servidor en el que no se confía. Quien lo controle puede cambiarla y robar la contraseña al escribirla. Ninguna cabecera lo evita, porque las cabeceras también las pone él.
 
