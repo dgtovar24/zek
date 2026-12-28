@@ -10,10 +10,9 @@ const zek = new URL(process.env.ZEK_E2E_URL ?? 'http://localhost');
 const desktop = process.env.ZEK_E2E_DESKTOP ?? '';
 
 async function launch(data: string): Promise<{ app: ElectronApplication; page: Page }> {
-  const app = await _electron.launch({
-    executablePath: join(desktop, 'node_modules/electron/dist', readFileSync(join(desktop, 'node_modules/electron/path.txt'), 'utf8').trim()),
-    args: [join(desktop, 'build/app'), `--user-data-dir=${data}`],
-  });
+  // Sin executablePath: solo así Playwright retiene la app hasta estar conectado a ella.
+  // Encuentra Electron por NODE_PATH, que pone deploy/e2e.sh.
+  const app = await _electron.launch({ args: [join(desktop, 'build/app'), `--user-data-dir=${data}`] });
   app.context().setDefaultTimeout(10_000);
   return { app, page: await app.firstWindow() };
 }
