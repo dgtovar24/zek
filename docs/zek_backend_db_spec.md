@@ -154,6 +154,8 @@ Quien administra la organización cuenta como Admin en todos los proyectos. **Te
 | `GET /token/environment` | Lectura | `SECRET_READ` |
 | `POST /token/secrets` | Escritura | `SECRET_CREATED`, `_UPDATED`, `_DELETED` |
 
+`GET /token/environment` devuelve un `ETag`. Si el cliente lo envía en `If-None-Match` y nada ha cambiado, la respuesta es un `304` vacío y no se anota ninguna lectura, porque no se ha entregado nada.
+
 120 peticiones por minuto y token, y 300 por IP antes de comprobarlo. Las personas, 600 por minuto.
 
 ## Base de datos

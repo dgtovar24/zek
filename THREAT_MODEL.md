@@ -35,7 +35,7 @@ Es la hipótesis de partida. Sigue sin poder leer lo guardado, y esto es lo que 
 | Darte una clave de entorno suya para que cifres con ella | Cada clave va firmada por quien da acceso, y esa persona tiene que estar en tus huellas confirmadas |
 | Cambiar la clave pública de alguien | La huella fijada, firmada por ti, deja de coincidir: Zek se detiene y avisa |
 | Presentarse como un compañero nuevo | Hay que confirmar la huella a mano. Quien entra por invitación comprueba la de quien le invitó, que viaja en el propio enlace, en la parte que el navegador no envía |
-| Devolver una versión antigua | El cliente recuerda la última vista: la web con la pestaña abierta, la CLI en disco |
+| Devolver una versión antigua | El cliente recuerda la última vista: la web con la pestaña abierta, la CLI en disco, el operador de Kubernetes mientras está en marcha |
 | Rebajar Argon2id para adivinar la contraseña | El cliente rechaza parámetros por debajo del mínimo |
 | Colarse en la recuperación por quórum | La clave pública y el número de custodios van firmados por quien la creó |
 
@@ -66,6 +66,10 @@ Sería grave: con la bóveda abierta podría leer lo que ve la persona. La CSP s
 - **Que deja el equipo:** al revocarle se rota la clave y se vuelve a cifrar todo. Lo que ya leyó, lo sabe: Zek muestra la lista de secretos que conviene cambiar en su origen.
 - **Que administra la organización:** puede gestionar cualquier proyecto, pero no descifra un entorno hasta que alguien con la clave se la da. Queda en la auditoría.
 - **Que puede escribir secretos:** puede influir en los programas que los reciben, porque algunas variables de entorno cambian su comportamiento (`NODE_OPTIONS`, `LD_PRELOAD`). Da permiso de escritura con la misma prudencia que acceso al código.
+
+### Alguien está en el clúster de Kubernetes
+
+El [operador](docs/kubernetes.md) descifra dentro del clúster y deja los valores en un `Secret`: desde ahí los protege Kubernetes, no Zek. Quien administre el clúster los puede leer, igual que el Service Token. Quien solo pueda crear un `ZekSecret` no puede usar credenciales de otro espacio de nombres, enviar el token a otro servidor, pisar un `Secret` ajeno ni crear credenciales de Kubernetes.
 
 ### Alguien altera el registro
 

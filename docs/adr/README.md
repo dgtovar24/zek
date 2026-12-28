@@ -14,5 +14,6 @@ Cada archivo recoge una decisión: qué se eligió, por qué y qué cuesta. Si u
 | [0008](0008-cli-independiente.md) | La CLI es otro módulo y repite la criptografía |
 | [0009](0009-publicacion-firmada.md) | Versiones firmadas sin claves propias |
 | [0010](0010-diferencias-con-las-especificaciones.md) | Dónde se aparta el código de los documentos de partida |
+| [0011](0011-operador-de-kubernetes.md) | El operador de Kubernetes descifra en el clúster y es un módulo aparte |
 
 Para añadir una, copia la estructura de cualquiera: contexto, decisión y consecuencias.

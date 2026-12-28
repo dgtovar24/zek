@@ -1,0 +1,5 @@
+# Avisos de Trivy revisados y aceptados.
+misconfigurations:
+  - id: KSV-0041
+    paths: ["kubernetes/operator.yaml"]
+    statement: Leer y escribir Secrets es la función del operador. docs/kubernetes.md explica cómo limitarlo a unos espacios de nombres.

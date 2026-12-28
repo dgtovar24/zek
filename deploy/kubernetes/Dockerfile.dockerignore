@@ -1,0 +1,5 @@
+*
+!cli
+!LICENSE
+**/*_test.go
+**/.env*
