@@ -407,7 +407,7 @@ func (r EnvRef) TokenKeyMessage(public []byte, publicID string) []byte {
 	return Context("zek-v1-token-key", r.Org[:], r.Project[:], r.Env[:], public, []byte(publicID))
 }
 
-const infoTokenLink = "zek-v1-token-link"
+const infoTokenLink = "zek-v1-token-link" // #nosec G101 -- es un dominio, no una credencial
 
 func (r EnvRef) linkAAD(publicID string) []byte {
 	return Context(infoTokenLink, r.Org[:], r.Project[:], r.Env[:], u32(r.KeyVersion), []byte(publicID))

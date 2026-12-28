@@ -5,6 +5,7 @@ import { useCurrentOrg, useProjects } from '../api/hooks';
 
 const names: Record<string, string> = {
   secrets: 'Secretos', environments: 'Entornos', members: 'Miembros y accesos', tokens: 'Service Tokens y CLI', 'audit-logs': 'Auditoría',
+  compare: 'Comparar entornos', changes: 'Propuestas',
   keys: 'Claves y recuperación', account: 'Tu cuenta', organization: 'Organización',
 };
 

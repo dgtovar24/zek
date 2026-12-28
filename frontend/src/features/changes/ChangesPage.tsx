@@ -106,7 +106,7 @@ function Item({ item: { kind, key, before, after } }: { item: ProposedItem }) {
         {(before ?? after) && <IconAction label={`${visible ? 'Ocultar' : 'Ver'} ${key}`} icon={visible ? VisibilityOffRounded : VisibilityRounded} onClick={() => setVisible(!visible)} />}
       </Stack>
       {visible && (
-        <Stack component="dl" sx={{ m: 0, mb: 1, gap: 1.5 }}>
+        <Stack component="dl" sx={{ m: 0, mt: 1, mb: 1, gap: 1.5 }}>
           {([['Ahora', before], ['Con el cambio', after]] as const).map(([when, s]) => s && (
             <Box key={when}>
               <Typography component="dt" variant="body2" color="textSecondary">{when}</Typography>

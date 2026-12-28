@@ -8,7 +8,7 @@ async function check(page: Page, where: string) {
 }
 
 test('las pantallas cumplen WCAG 2.2 AA en claro y en oscuro', async ({ ana }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(180_000);
   const { page } = ana;
   await ana.createProject('Accesible');
   await ana.importEnv('CLAVE=valor\n');
@@ -25,6 +25,22 @@ test('las pantallas cumplen WCAG 2.2 AA en claro y en oscuro', async ({ ana }) =
         await check(page, `Nuevo secreto (${colorScheme})`);
         await ana.button('Cancelar').click();
         await ana.closed();
+        for (const [option, title] of [['Mis valores personales', 'Mis valores en Development'], ['Papelera', 'Papelera de Development']] as const) {
+          await ana.button('Más opciones').click();
+          await page.getByRole('menuitem', { name: option }).click();
+          await expect(ana.heading(title)).toBeVisible();
+          await check(page, `${title} (${colorScheme})`);
+          await ana.button('Cerrar').click();
+          await ana.closed();
+        }
+        await ana.button('CLAVE').click();
+        await check(page, `Detalle de un secreto (${colorScheme})`);
+        await ana.button('Cerrar').click();
+        await ana.button('Más opciones').click();
+        await page.getByRole('menuitem', { name: 'Comparar con otro entorno' }).click();
+        await expect(ana.heading('Faltan en Staging (1)')).toBeVisible();
+        await check(page, `Comparar entornos (${colorScheme})`);
+        await ana.link('Volver a los secretos').click();
       }
     }
     await ana.link('Proyectos').click();
