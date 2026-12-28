@@ -90,7 +90,8 @@ Las migraciones se aplican solas antes de arrancar el servidor. Haz antes una co
 
 Actualiza **el servidor y la CLI de todo el equipo a la vez**, también la de CI. Recarga además las pestañas abiertas de la web.
 
-- Una CLI 1.0 sigue leyendo secretos, pero no resuelve las [referencias](/docs/secretos/#usar-un-secreto-dentro-de-otro), ignora los valores personales y no puede usar un Service Token después de una rotación.
+- La CLI 1.0 no funciona con un servidor 1.1, ni la 1.1 con un servidor 1.0. No trabajan a medias: se detienen y dicen cuál hay que actualizar.
+- Si tu CI descarga la CLI de `releases/latest`, [fija la versión](/docs/ci-cd/#que-version-de-la-cli-instalar). Si no, se actualizará sola antes que tu servidor y los despliegues se pararán.
 - Los Service Tokens creados con la 1.0 siguen funcionando, pero se anulan la próxima vez que se rote su entorno. Para evitar sorpresas, cámbialos por otros nuevos. La web los marca con **Se pierde al rotar**.
 - La [app de escritorio](/docs/escritorio/) no se conecta a un servidor 1.0.
 

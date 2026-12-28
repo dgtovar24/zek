@@ -13,14 +13,15 @@ Toda petición a `/api/v1` pasa por lo mismo, en este orden:
 
 1. IP real, registro sin datos sensibles y cabeceras de seguridad.
 2. Mismo origen: `Sec-Fetch-Site` o, si falta, `Origin`.
-3. Autenticación, según el grupo:
+3. Versión: toda respuesta lleva la de la API en `X-Zek-Api`. A una CLI que envía una anterior, o ninguna, no se la atiende.
+4. Autenticación, según el grupo:
    - **Sesión.** En la web, cookie `__Host-zek_session` y, para todo lo que no sea `GET`, la cabecera `X-CSRF-Token`. En la CLI, `Authorization: Bearer zek_sess_…`. Una sesión de un tipo no vale en el otro.
    - **Service Token.** `Authorization: Bearer zek_st_<id>.<secreto>`, sin la clave.
-4. Límite de peticiones y tamaño máximo del cuerpo.
-5. En las rutas de una organización: que seas miembro y que cumplas sus políticas (segundo factor, duración de la sesión, lista de IP).
-6. Transacción con `app.current_org_id` fijado: PostgreSQL oculta cualquier fila de otra organización.
-7. Rol, dentro de esa misma transacción.
-8. El cambio y su entrada de auditoría, juntos: o quedan los dos, o ninguno.
+5. Límite de peticiones y tamaño máximo del cuerpo.
+6. En las rutas de una organización: que seas miembro y que cumplas sus políticas (segundo factor, duración de la sesión, lista de IP).
+7. Transacción con `app.current_org_id` fijado: PostgreSQL oculta cualquier fila de otra organización.
+8. Rol, dentro de esa misma transacción.
+9. El cambio y su entrada de auditoría, juntos: o quedan los dos, o ninguno.
 
 El cuerpo es JSON estricto: un campo desconocido es un error. Los bytes van en base64. Un `204` indica que salió bien y no hay nada que devolver. Los errores tienen siempre la misma forma:
 
@@ -31,6 +32,7 @@ El cuerpo es JSON estricto: un campo desconocido es un error. Los bytes van en b
 | Código | Estado | Cuándo |
 | --- | --- | --- |
 | `invalid` | 400 | Datos con formato incorrecto |
+| `client_outdated` | 400 | La CLI es más antigua que el servidor |
 | `unauthorized` | 401 | Sin sesión, o caducada |
 | `session_expired` | 401 | Superó el máximo de la organización |
 | `csrf` | 403 | No viene de la página de Zek |

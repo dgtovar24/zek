@@ -29,6 +29,8 @@ Después mueve `zek.exe` a una carpeta que esté en tu `PATH`.
 go install github.com/dgtovar24/zek/cli/cmd/zek@latest
 ```
 
+La CLI y el servidor tienen que ser [de versiones compatibles](/docs/operacion/#pasar-de-la-10-a-la-11): la 1.0 y la 1.1 no lo son entre sí.
+
 Para comprobar también la firma, mira [verificar una versión](/docs/verificar/).
 
 ## Entrar

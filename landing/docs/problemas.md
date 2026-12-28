@@ -42,6 +42,14 @@ La organización limita las IP. Conéctate a la red o a la VPN de tu empresa. Si
 
 ## En la CLI
 
+### «Este programa es más antiguo que el servidor de Zek»
+
+Instala la [última CLI](/docs/cli/#instalar). En CI, cambia la versión que descarga por la de tu servidor.
+
+### «el servidor de Zek es más antiguo que este programa»
+
+Hay que [actualizar el servidor](/docs/operacion/#actualizar). Mientras tanto, usa la CLI de su misma versión: están todas en la [página de versiones](https://github.com/dgtovar24/zek/releases).
+
 ### El certificado no es de confianza
 
 Pasa con `localhost` y con redes internas, porque el certificado lo crea tu servidor. Pide el archivo de la autoridad a quien lo administra y pásalo con `ZEK_CA_CERT`. Cómo se obtiene está en [certificados](/docs/operacion/#certificados).
