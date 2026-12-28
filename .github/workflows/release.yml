@@ -27,6 +27,8 @@ jobs:
       contents: write # crear la versión
       packages: write # subir la imagen
       id-token: write # identidad con la que firma Sigstore
+    outputs:
+      digest: ${{ steps.image.outputs.digest }}
     env:
       IMAGE: ghcr.io/${{ github.repository }}
       # Trivy 0.77.0, fijada por contenido.
@@ -56,6 +58,7 @@ jobs:
           cd desktop && node scripts/package.js "${GITHUB_REF_NAME#v}"
 
       - name: Imagen
+        id: image
         run: |
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker buildx create --use
@@ -66,7 +69,9 @@ jobs:
             --label "org.opencontainers.image.version=${GITHUB_REF_NAME#v}" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             --output "type=image,name=$IMAGE:${GITHUB_REF_NAME#v},push=true,rewrite-timestamp=true" .
-          echo "DIGEST=$(jq -r '."containerimage.digest"' image.json)" >> "$GITHUB_ENV"
+          DIGEST=$(jq -r '."containerimage.digest"' image.json)
+          echo "DIGEST=$DIGEST" >> "$GITHUB_ENV"
+          echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
         env:
           GH_TOKEN: ${{ github.token }}
 
@@ -133,3 +138,35 @@ jobs:
           tar -xf zek_windows_amd64.tar.gz zek.exe
           $version = .\zek.exe --version
           if ($version -ne "zek $($env:GITHUB_REF_NAME.Substring(1))") { throw "versión inesperada: $version" }
+
+  # Descarga la imagen sin iniciar sesión, comprueba sus firmas como dice
+  # docs/verificar.md y la despliega como dice el README.
+  desplegar:
+    name: Desplegar la imagen publicada
+    needs: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: cli/go.mod
+          cache: false
+      - run: |
+          go install github.com/sigstore/cosign/v3/cmd/cosign@v3.1.7
+          identity='^https://github\.com/dgtovar24/zek/\.github/workflows/release\.yml@refs/tags/v'
+          issuer=https://token.actions.githubusercontent.com
+          cosign verify "$IMAGE" --output text \
+            --certificate-identity-regexp "$identity" --certificate-oidc-issuer "$issuer"
+          cosign verify-attestation "$IMAGE" --type cyclonedx \
+            --certificate-identity-regexp "$identity" --certificate-oidc-issuer "$issuer" > /dev/null
+        env:
+          IMAGE: ghcr.io/${{ github.repository }}@${{ needs.release.outputs.digest }}
+      - run: |
+          docker pull "$IMAGE"
+          docker tag "$IMAGE" zek:local
+          deploy/smoke.sh
+        env:
+          IMAGE: ghcr.io/${{ github.repository }}@${{ needs.release.outputs.digest }}

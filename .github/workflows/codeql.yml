@@ -13,9 +13,6 @@ permissions:
 jobs:
   analyze:
     name: CodeQL (${{ matrix.language }})
-    # GitHub solo incluye CodeQL gratis en repositorios públicos: mientras este
-    # sea privado no se ejecuta, y empieza solo al publicarlo.
-    if: github.event.repository.visibility == 'public'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
