@@ -88,7 +88,7 @@ Las migraciones se aplican solas antes de arrancar el servidor. Haz antes una co
 
 ### Pasar de la 1.0 a la 1.1
 
-Actualiza **el servidor y la CLI de todo el equipo a la vez**, también la de CI. Recarga además las pestañas abiertas de la web.
+Actualiza **el servidor y la CLI de todo el equipo a la vez**, también la de CI y el operador de Kubernetes. Recarga además las pestañas abiertas de la web.
 
 - La CLI 1.0 no funciona con un servidor 1.1, ni la 1.1 con un servidor 1.0. No trabajan a medias: se detienen y dicen cuál hay que actualizar.
 - Si tu CI descarga la CLI de `releases/latest`, [fija la versión](/docs/ci-cd/#qué-versión-de-la-cli-instalar). Si no, se actualizará sola antes que tu servidor y los despliegues se pararán.

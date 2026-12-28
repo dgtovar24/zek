@@ -9,11 +9,11 @@ El descifrado ocurre **dentro del clúster**. El operador pide los bloques cifra
 Necesitas Kubernetes 1.29 o posterior (probado en 1.37 y 1.38) y permisos de administración del clúster.
 
 ```sh
-kubectl apply -f https://github.com/dgtovar24/zek/releases/latest/download/zek_kubernetes.yaml
+kubectl apply -f https://github.com/dgtovar24/zek/releases/download/v1.1.0/zek_kubernetes.yaml
 kubectl -n zek-operator rollout status deployment/zek-operator
 ```
 
-Ese archivo lleva la imagen fijada por contenido. [Comprueba su firma](verificar.md) antes de usarlo en producción. Desde el código, con tu propia imagen: `make image-operator`, súbela a tu registro, cambia `images` en `deploy/kubernetes/kustomization.yaml` y ejecuta `kubectl apply -k deploy/kubernetes`.
+Usa la misma versión que tu servidor, y actualiza los dos a la vez: si el operador es más nuevo, se detiene y lo dice. Ese archivo lleva la imagen fijada por contenido. [Comprueba su firma](verificar.md) antes de usarlo en producción. Desde el código, con tu propia imagen: `make image-operator`, súbela a tu registro, cambia `images` en `deploy/kubernetes/kustomization.yaml` y ejecuta `kubectl apply -k deploy/kubernetes`.
 
 ## Primer uso
 

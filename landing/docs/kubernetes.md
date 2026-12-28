@@ -11,11 +11,11 @@ El descifrado ocurre **dentro del clúster**. El operador pide los bloques cifra
 Necesitas Kubernetes 1.29 o posterior (probado en 1.37 y 1.38) y permisos de administración del clúster.
 
 ```sh
-kubectl apply -f https://github.com/dgtovar24/zek/releases/latest/download/zek_kubernetes.yaml
+kubectl apply -f https://github.com/dgtovar24/zek/releases/download/v1.1.0/zek_kubernetes.yaml
 kubectl -n zek-operator rollout status deployment/zek-operator
 ```
 
-Ese archivo lleva la imagen fijada por contenido. [Comprueba su firma](/docs/verificar/#cli) antes de usarlo en producción.
+Usa la misma versión que tu servidor, y actualiza los dos a la vez: si el operador es más nuevo, se detiene y lo dice. Ese archivo lleva la imagen fijada por contenido. [Comprueba su firma](/docs/verificar/#cli) antes de usarlo en producción.
 
 ## Primer uso
 
@@ -86,6 +86,8 @@ spec:
 - **Un fallo no toca lo que funciona.** Si el token caduca o Zek no responde, el `Secret` se queda como estaba y el `ZekSecret` pasa a `Listo: False`. Vigila esa condición: los Service Tokens duran un año como máximo.
 - **Nunca pisa un `Secret` ajeno.** Si ya existe uno con ese nombre, avisa y no hace nada.
 - **Deshace los cambios a mano** en el `Secret` que mantiene. La verdad está en Zek.
+- **Resuelve las [referencias](/docs/secretos/#usar-un-secreto-dentro-de-otro).** Si un secreto contiene `${{OTRO}}`, el `Secret` recibe el valor final, también si `OTRO` no está en `spec.keys`.
+- **Rotar la clave del entorno no lo detiene.** El mismo Service Token abre la clave nueva, y si los valores no cambian no se reinicia nada.
 - **Borrar el `ZekSecret` borra su `Secret`.** Desinstalar el recurso (CRD) borra todos: si solo quieres parar el operador, reduce su `Deployment` a cero réplicas.
 - **Preguntar no ensucia la auditoría.** Zek anota una lectura cuando entrega los datos: al arrancar el operador y cuando algo cambia, no en cada consulta.
 - **Límite de peticiones.** Zek admite 300 por minuto desde una misma IP. Con más de unos 250 `ZekSecret` en un clúster, sube `refreshInterval`.
@@ -101,6 +103,7 @@ spec:
 | `IntegrityError` | El token está mal copiado o alguien ha manipulado el servidor |
 | `Rollback` | Zek ha devuelto una versión más antigua que la ya vista. Si alguien restauró una copia de seguridad, confírmalo con esa persona y reinicia el operador |
 | `TargetExists` | Ya hay un `Secret` con ese nombre que no es de este `ZekSecret` |
+| `BadReference` | Algún secreto usa `${{OTRO}}` y ese otro no existe, o se usan entre sí. Ábrelo en la web para ver cuál |
 | `KeyNotFound`, `InvalidKeys`, `InvalidTarget`, `TooLarge` | Revisa `spec.keys`: un `Secret` admite 1 MiB y nombres con letras, números, `-`, `_` y `.` |
 | `RestartFailed` | El `Secret` está al día, pero no se pudo reiniciar una carga |
 | `ZekError`, `SyncFailed`, `KubernetesError` | El mensaje o el registro del operador dan el detalle |
