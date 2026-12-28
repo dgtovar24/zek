@@ -207,8 +207,8 @@ func TestAgentWithServiceToken(t *testing.T) {
 			t.Fatal(err)
 		}
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			_ = json.NewEncoder(w).Encode(client.TokenEnvironment{OrgID: ref.Org, ProjectID: ref.Project, EnvironmentID: ref.Env, Slug: "dev", KeyVersion: 1,
-				WrappedKey: g.app.token.SealEnvKey(key, ref), Secrets: []client.Secret{{ID: id, Version: 1, Ciphertext: ct}}})
+			_ = json.NewEncoder(w).Encode(args{"org_id": ref.Org, "project_id": ref.Project, "environment_id": ref.Env, "environment_slug": "dev", "key_version": 1, "wrap_key_version": 1,
+				"wrapped_key": g.app.token.SealEnvKey(key, ref), "secrets": []client.Secret{{ID: id, Version: 1, Ciphertext: ct}}})
 		}))
 		defer srv.Close()
 		t.Setenv("ZEK_SERVER", srv.URL)
