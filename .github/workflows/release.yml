@@ -90,3 +90,35 @@ jobs:
           gh release create "$GITHUB_REF_NAME" release/* --verify-tag "$kind" --generate-notes --notes-file notes.md
         env:
           GH_TOKEN: ${{ github.token }}
+
+  # Lo que hará quien la instale, en cada sistema y con lo que se acaba de publicar.
+  instalar:
+    name: Instalar (${{ matrix.os }})
+    needs: release
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-26, macos-15-intel, windows-2025]
+    env:
+      ZEK_DOWNLOAD_URL: https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: runner.os != 'Windows'
+        with:
+          persist-credentials: false
+      - name: Con install.sh
+        if: runner.os != 'Windows'
+        run: |
+          export ZEK_INSTALL_DIR="$RUNNER_TEMP/bin"
+          sh landing/public/install.sh
+          test "$("$ZEK_INSTALL_DIR/zek" --version)" = "zek ${GITHUB_REF_NAME#v}"
+      - name: Con curl y tar
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          curl.exe -fLO "$env:ZEK_DOWNLOAD_URL/zek_windows_amd64.tar.gz"
+          tar -xf zek_windows_amd64.tar.gz zek.exe
+          $version = .\zek.exe --version
+          if ($version -ne "zek $($env:GITHUB_REF_NAME.Substring(1))") { throw "versión inesperada: $version" }

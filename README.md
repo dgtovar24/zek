@@ -36,12 +36,22 @@ Para probarlo en tu equipo usa `./setup.sh localhost`: Caddy crea su propio cert
 
 ## Instalar la CLI
 
+En macOS y Linux:
+
 ```sh
-curl -fsSL https://github.com/dgtovar24/zek/releases/latest/download/zek_linux_amd64.tar.gz | tar -xz zek
-sudo install -m 0755 zek /usr/local/bin/zek
+curl -fsSL https://getzek.vercel.app/install.sh | sh
 ```
 
-También hay paquetes para Linux arm64, macOS y Windows, y `go install github.com/dgtovar24/zek/cli/cmd/zek@latest`. Todos van [firmados](docs/verificar.md). Para compilarla desde el código: `make cli`.
+[El instalador](landing/public/install.sh) descarga la última versión, comprueba su SHA-256 y la copia en `/usr/local/bin` o en `~/.local/bin`, sin `sudo`.
+
+En Windows:
+
+```sh
+curl.exe -fLO https://github.com/dgtovar24/zek/releases/latest/download/zek_windows_amd64.tar.gz
+tar -xf zek_windows_amd64.tar.gz zek.exe
+```
+
+También puedes bajar el paquete a mano desde [las versiones publicadas](https://github.com/dgtovar24/zek/releases) y [comprobar su firma](docs/verificar.md), usar `go install github.com/dgtovar24/zek/cli/cmd/zek@latest` o compilarla con `make cli`.
 
 ```sh
 zek login https://zek.tuempresa.com
@@ -87,6 +97,7 @@ cli/        zek, la herramienta de terminal
 frontend/   aplicación web en React
 deploy/     Dockerfile, Compose, Caddy y pruebas del despliegue
 docs/       especificaciones, decisiones y vectores criptográficos
+landing/    página de presentación e instalador de la CLI
 ```
 
 Si encuentras un fallo de seguridad, no abras una incidencia pública: sigue [SECURITY.md](SECURITY.md).
