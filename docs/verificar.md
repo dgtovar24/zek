@@ -57,4 +57,4 @@ git push origin v1.0.0 cli/v1.0.0
 
 La primera etiqueta lanza la publicación. La segunda es la que busca `go install`, porque el módulo de la CLI vive en la carpeta `cli/`.
 
-Las firmas quedan en el registro público de Sigstore, con el nombre del repositorio y del flujo. Si publicas una versión mientras el repositorio es privado, ese nombre deja de serlo.
+Las firmas quedan en el registro público de Sigstore, con el nombre del repositorio y del flujo.
