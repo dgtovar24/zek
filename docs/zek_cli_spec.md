@@ -17,6 +17,7 @@ Descifra en tu equipo y pasa los secretos a tus programas. `zek ORDEN --help` ti
 | `zek secrets delete NOMBRE…` | Borra con todo su historial |
 | `zek push [ARCHIVO]` | Cifra y sube un `.env`. Enseña antes los cambios. `--keep-existing`, `--prune` |
 | `zek pull` | Descarga como `.env` o JSON. `--format`, `-o`, `--force` |
+| `zek mcp` | Servidor MCP para agentes de IA: solo nombres, nunca valores. `--dir`, `-e`. [Guía](mcp.md) |
 
 `-e` o `--env` elige el entorno. Sin ella se usa el de `.zek.json`.
 

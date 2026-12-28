@@ -82,7 +82,7 @@ En CI/CD define ZEK_SERVER y ZEK_TOKEN (o ZEK_TOKEN_FILE) y usa zek run.`,
 		RunE: func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
 	}
 	root.PersistentFlags().StringVar(&a.caCert, "ca-cert", os.Getenv("ZEK_CA_CERT"), "`archivo` PEM de la única autoridad en la que confiar (o ZEK_CA_CERT)")
-	root.AddCommand(a.loginCmd(), a.logoutCmd(), a.statusCmd(), a.initCmd(), a.runCmd(), a.secretsCmd(), a.pullCmd(), a.pushCmd())
+	root.AddCommand(a.loginCmd(), a.logoutCmd(), a.statusCmd(), a.initCmd(), a.runCmd(), a.secretsCmd(), a.pullCmd(), a.pushCmd(), a.mcpCmd())
 	root.CompletionOptions.HiddenDefaultCmd = true
 	root.SetHelpCommand(&cobra.Command{Hidden: true})
 	root.SetUsageTemplate(usage)
