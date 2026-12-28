@@ -30,6 +30,7 @@ jobs:
       id-token: write # identidad con la que firma Sigstore
     outputs:
       digest: ${{ steps.image.outputs.digest }}
+      operator: ${{ steps.operator.outputs.digest }}
     env:
       IMAGE: ghcr.io/${{ github.repository }}
       OPERATOR: ghcr.io/${{ github.repository }}-operator
@@ -43,6 +44,15 @@ jobs:
         with:
           go-version-file: cli/go.mod
           cache: false # nada de otras ejecuciones entra en lo que se publica
+
+      # La web y la guía de CI enseñan a instalar la CLI de su misma versión.
+      - name: Versión escrita en el código
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          version=${version%%-*}
+          test "$(jq -r .version frontend/package.json)" = "$version"
+          grep -q "newTag: $version\$" deploy/kubernetes/kustomization.yaml
+          grep -q "releases/download/v$version/" docs/ci.md
 
       - name: Cosign
         run: go install github.com/sigstore/cosign/v3/cmd/cosign@v3.1.7
@@ -78,6 +88,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
 
       - name: Operador de Kubernetes
+        id: operator
         run: |
           SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
           export SOURCE_DATE_EPOCH
@@ -89,6 +100,7 @@ jobs:
             --output "type=image,name=$OPERATOR:$version,push=true,rewrite-timestamp=true" .
           digest=$(jq -r '."containerimage.digest"' operator.json)
           echo "OPERATOR_DIGEST=$digest" >> "$GITHUB_ENV"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
           # Un solo archivo para «kubectl apply -f», con la imagen fijada.
           sed -i "s|^    newTag: .*|    digest: $digest|" deploy/kubernetes/kustomization.yaml
           kubectl kustomize deploy/kubernetes > release/zek_kubernetes.yaml
@@ -154,6 +166,13 @@ jobs:
           export ZEK_INSTALL_DIR="$RUNNER_TEMP/bin"
           sh landing/public/install.sh
           test "$("$ZEK_INSTALL_DIR/zek" --version)" = "zek ${GITHUB_REF_NAME#v}"
+      - name: App de escritorio
+        if: runner.os == 'macOS'
+        run: |
+          app="zek_desktop_darwin_$(uname -m | sed s/x86_64/amd64/).zip"
+          curl -fsSLO "$ZEK_DOWNLOAD_URL/$app"
+          curl -fsSL "$ZEK_DOWNLOAD_URL/SHA256SUMS" | grep " $app\$" | shasum -a 256 -c -
+          desktop/scripts/smoke-macos.sh "$app"
       - name: Con curl y tar
         if: runner.os == 'Windows'
         shell: pwsh
@@ -163,13 +182,16 @@ jobs:
           $version = .\zek.exe --version
           if ($version -ne "zek $($env:GITHUB_REF_NAME.Substring(1))") { throw "versión inesperada: $version" }
 
-  # Descarga la imagen sin iniciar sesión, comprueba sus firmas como dice
-  # docs/verificar.md y la despliega como dice el README.
+  # Descarga las imágenes sin iniciar sesión, comprueba sus firmas como dice
+  # docs/verificar.md y despliega el servidor como dice el README.
   desplegar:
     name: Desplegar la imagen publicada
     needs: release
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}@${{ needs.release.outputs.digest }}
+      OPERATOR: ghcr.io/${{ github.repository }}-operator@${{ needs.release.outputs.operator }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -182,15 +204,13 @@ jobs:
           go install github.com/sigstore/cosign/v3/cmd/cosign@v3.1.7
           identity='^https://github\.com/dgtovar24/zek/\.github/workflows/release\.yml@refs/tags/v'
           issuer=https://token.actions.githubusercontent.com
-          cosign verify "$IMAGE" --output text \
-            --certificate-identity-regexp "$identity" --certificate-oidc-issuer "$issuer"
-          cosign verify-attestation "$IMAGE" --type cyclonedx \
-            --certificate-identity-regexp "$identity" --certificate-oidc-issuer "$issuer" > /dev/null
-        env:
-          IMAGE: ghcr.io/${{ github.repository }}@${{ needs.release.outputs.digest }}
+          for image in "$IMAGE" "$OPERATOR"; do
+            docker pull "$image"
+            cosign verify "$image" --output text \
+              --certificate-identity-regexp "$identity" --certificate-oidc-issuer "$issuer"
+            cosign verify-attestation "$image" --type cyclonedx \
+              --certificate-identity-regexp "$identity" --certificate-oidc-issuer "$issuer" > /dev/null
+          done
       - run: |
-          docker pull "$IMAGE"
           docker tag "$IMAGE" zek:local
           deploy/smoke.sh
-        env:
-          IMAGE: ghcr.io/${{ github.repository }}@${{ needs.release.outputs.digest }}

@@ -212,7 +212,7 @@ func (s *Server) Handler() http.Handler {
 	})
 
 	r.Route("/api/v1", func(r chi.Router) {
-		r.Use(noStore, s.sameOrigin)
+		r.Use(noStore, s.sameOrigin, s.sameAPI)
 		r.NotFound(s.h(defaultBody, func(http.ResponseWriter, *http.Request) (any, error) { return nil, domain.ErrNotFound }))
 
 		// Público. Límites por IP y por usuario dentro de cada handler.

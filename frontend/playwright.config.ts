@@ -17,6 +17,7 @@ export default defineConfig({
   },
   projects: [
     { name: 'arranque', testMatch: 'arranque.setup.ts' },
-    { name: 'chrome', testMatch: '*.spec.ts', dependencies: ['arranque'] },
+    // Con ZEK_E2E_FROM, deploy/e2e.sh arranca en una versión anterior.
+    { name: 'chrome', testMatch: process.env.ZEK_E2E_FROM ? 'actualizar.ts' : '*.spec.ts', dependencies: ['arranque'] },
   ],
 });
