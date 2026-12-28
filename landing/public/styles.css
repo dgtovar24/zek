@@ -39,9 +39,9 @@ main > section.hero { margin-top: clamp(24px, 5vw, 64px); }
 .bar { display: flex; align-items: center; justify-content: space-between; min-height: 72px; }
 .brand { display: inline-flex; align-items: center; gap: 12px; font: var(--md-sys-typescale-title-large); color: inherit; text-decoration: none; min-height: 48px; }
 .brand svg { width: 36px; height: 36px; }
-nav { display: flex; gap: 4px; margin-right: -16px; }
-nav a { display: grid; place-items: center; min-height: 48px; padding: 0 16px; border-radius: var(--md-sys-shape-corner-full); color: var(--md-sys-color-on-surface-variant); font: var(--md-sys-typescale-label-large); text-decoration: none; transition: background-color var(--md-sys-motion-effects-fast); }
-nav a:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
+.bar nav { display: flex; gap: 4px; margin-right: -16px; }
+.bar nav a { display: grid; place-items: center; min-height: 48px; padding: 0 16px; border-radius: var(--md-sys-shape-corner-full); color: var(--md-sys-color-on-surface-variant); font: var(--md-sys-typescale-label-large); text-decoration: none; transition: background-color var(--md-sys-motion-effects-fast); }
+.bar nav a:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
 
 /* Comando de instalación: el momento expresivo de la página */
 .main-command { margin-top: clamp(24px, 3.4vw, 44px); }
@@ -155,7 +155,7 @@ footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: s
 footer p { font: var(--md-sys-typescale-body-medium); }
 
 @media (max-width: 839px) {
-  nav a:not([href^="https"]) { display: none; }
+  .bar nav a:not(.keep, [href^="https"]) { display: none; }
   .intro, .panes, .steps li, .stories, .audit, .ci, .faq { grid-template-columns: minmax(0, 1fr); }
   .knows { grid-template-columns: minmax(0, 1fr); }
   .crypto { grid-template-columns: 1fr 1fr; }

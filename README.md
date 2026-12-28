@@ -74,6 +74,8 @@ Hay paquetes para macOS (`zek_desktop_darwin_arm64.zip` con chip de Apple, `…_
 
 ## Documentación
 
+La guía de uso está en [getzek.vercel.app/docs](https://getzek.vercel.app/docs/) y se escribe en [`landing/docs`](landing/docs). Estos documentos son los técnicos:
+
 | Documento | Para qué |
 | --- | --- |
 | [Operación](docs/operacion.md) | Certificados, copias, actualizaciones, auditoría y problemas habituales |
@@ -110,7 +112,7 @@ desktop/    app de escritorio: la misma web, dentro de Electron
 frontend/   aplicación web en React
 deploy/     Dockerfile, Compose, Caddy, Kubernetes y pruebas del despliegue
 docs/       especificaciones, decisiones y vectores criptográficos
-landing/    página de presentación e instalador de la CLI
+landing/    página de presentación, guía de uso e instalador de la CLI
 ```
 
 Si encuentras un fallo de seguridad, no abras una incidencia pública: sigue [SECURITY.md](SECURITY.md).
