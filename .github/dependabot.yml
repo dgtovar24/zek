@@ -8,7 +8,7 @@ updates:
     cooldown: { default-days: 7 } # deja tiempo a que se detecte un paquete malicioso
     groups: { go: { patterns: ["*"] } }
   - package-ecosystem: npm
-    directory: /frontend
+    directories: [/frontend, /desktop]
     schedule: { interval: weekly }
     cooldown: { default-days: 7 }
     groups: { npm: { patterns: ["*"] } }

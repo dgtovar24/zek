@@ -63,12 +63,19 @@ zek run -- npm run dev      # y borra el .env
 
 En CI/CD se usa un Service Token en lugar de tu cuenta: [plantillas para GitHub Actions, GitLab y Docker](docs/ci.md).
 
+## Instalar la app de escritorio
+
+La web la sirve tu propio servidor: si alguien lo controla, puede servir una página modificada que robe la contraseña al escribirla. La app lleva la interfaz y el cifrado dentro y al servidor solo le pide datos, así que ese ataque no le afecta.
+
+Hay paquetes para macOS (`zek_desktop_darwin_arm64.zip` con chip de Apple, `…_amd64.zip` con Intel) y Linux. Cómo abrirla la primera vez y qué no hace todavía: [app de escritorio](docs/escritorio.md).
+
 ## Documentación
 
 | Documento | Para qué |
 | --- | --- |
 | [Operación](docs/operacion.md) | Certificados, copias, actualizaciones, auditoría y problemas habituales |
 | [CI/CD](docs/ci.md) | Usar Zek en GitHub Actions, GitLab CI y Docker |
+| [App de escritorio](docs/escritorio.md) | Instalarla, cómo se aísla del servidor y sus límites |
 | [CLI](docs/zek_cli_spec.md) | Todos los comandos, variables y decisiones de seguridad |
 | [Modelo de amenazas](THREAT_MODEL.md) | De qué protege Zek y de qué no |
 | [Protocolo criptográfico](docs/zek_crypto_protocol.md) | Claves, formatos y qué se firma |
@@ -94,6 +101,7 @@ make help     # el resto
 ```text
 backend/    API en Go, migraciones y consultas SQL
 cli/        zek, la herramienta de terminal
+desktop/    app de escritorio: la misma web, dentro de Electron
 frontend/   aplicación web en React
 deploy/     Dockerfile, Compose, Caddy y pruebas del despliegue
 docs/       especificaciones, decisiones y vectores criptográficos

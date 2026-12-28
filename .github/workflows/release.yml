@@ -1,7 +1,7 @@
 name: Publicar versión
 
-# Al subir una etiqueta vX.Y.Z: pasa todas las pruebas, compila la CLI y la
-# imagen, las firma con Sigstore (sin claves que guardar) y crea la versión.
+# Al subir una etiqueta vX.Y.Z: pasa todas las pruebas, compila la CLI, la
+# app de escritorio y la imagen, las firma con Sigstore (sin claves que guardar) y crea la versión.
 on:
   push:
     tags: ["v*.*.*"]
@@ -46,6 +46,15 @@ jobs:
       - name: CLI
         run: cli/release.sh "${GITHUB_REF_NAME#v}"
 
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: App de escritorio
+        run: |
+          make desktop
+          cd desktop && node scripts/package.js "${GITHUB_REF_NAME#v}"
+
       - name: Imagen
         run: |
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
@@ -69,6 +78,8 @@ jobs:
             "$TRIVY" fs --no-progress --format cyclonedx --output /src/release/zek_cli.cdx.json /src/cli
           docker run --rm -v "$PWD:/src" \
             "$TRIVY" fs --no-progress --format cyclonedx --output /src/release/zek_web.cdx.json /src/frontend
+          docker run --rm -v "$PWD:/src" \
+            "$TRIVY" fs --no-progress --include-dev-deps --format cyclonedx --output /src/release/zek_desktop.cdx.json /src/desktop/package-lock.json
 
       - name: Firmas
         run: |

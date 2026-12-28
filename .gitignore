@@ -13,3 +13,6 @@ test-results/
 /deploy/certs/
 /deploy/.e2e/
 /deploy/.smoke/
+
+/desktop/build/
+/desktop/out/
