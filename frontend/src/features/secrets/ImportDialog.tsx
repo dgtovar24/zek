@@ -6,11 +6,10 @@ import type { Secret } from '../../api/vault';
 import { parseEnv } from '../../shared/lib/dotenv';
 import { plural } from '../../shared/lib/format';
 import { FormDialog } from '../../shared/ui/dialogs';
-import { type Confirmations, ConfirmProtected, EnvTag, isConfirmed } from '../../shared/ui/env';
+import { canChange, type Confirmations, ConfirmChanges, EnvTag } from '../../shared/ui/env';
 import { Tag } from '../../shared/ui/basics';
-import { notify } from '../../stores/ui';
-import { plan, type Policy } from './logic';
-import { useWriter } from './useWriter';
+import { keepReferences, plan, type Policy } from './logic';
+import { announce, useWriter } from './useWriter';
 
 const maxFile = 1024 * 1024;
 
@@ -23,7 +22,7 @@ export function ImportDialog({ env, secrets, onClose }: { env: Environment; secr
   const [problem, setProblem] = useState<string>();
 
   const { entries, invalid } = useMemo(() => parseEnv(text), [text]);
-  const p = useMemo(() => plan(secrets, entries, policy), [secrets, entries, policy]);
+  const p = useMemo(() => plan(secrets, keepReferences(secrets, entries), policy), [secrets, entries, policy]);
   const total = p.create.length + p.update.length;
   const created = new Set(p.create.map((s) => s.key));
   const kept = new Set(p.unchanged);
@@ -40,13 +39,13 @@ export function ImportDialog({ env, secrets, onClose }: { env: Environment; secr
     void read(e.dataTransfer.files[0]);
   };
   const submit = async () => {
-    const n = await apply([env], (o) => plan(o.secrets, entries, policy));
+    const done = await apply([env], (o) => plan(o.secrets, keepReferences(o.secrets, entries), policy), confirm);
     onClose();
-    notify(`${plural(n, 'secreto')} en ${env.name}, cifrados en este navegador.`);
+    announce(done, (n) => `${plural(n, 'secreto')} en ${env.name}, cifrados en este navegador.`);
   };
 
   return (
-    <FormDialog title="Importar .env" wide submit={total ? `Cifrar e importar ${plural(total, 'secreto')}` : 'Cifrar e importar'} disabled={!total || total > 1000 || !isConfirmed([env], confirm)} onClose={onClose} onSubmit={submit}>
+    <FormDialog title="Importar .env" wide submit={total ? `Cifrar e importar ${plural(total, 'secreto')}` : 'Cifrar e importar'} disabled={!total || total > 1000 || !canChange([env], confirm)} onClose={onClose} onSubmit={submit}>
       <Stack direction="row" sx={{ alignItems: 'center', gap: 1 }}><Typography>Destino:</Typography><EnvTag env={env} /></Stack>
       <Box
         onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={drop}
@@ -84,7 +83,7 @@ export function ImportDialog({ env, secrets, onClose }: { env: Environment; secr
           </Box>
         </>
       )}
-      <ConfirmProtected envs={[env]} value={confirm} onChange={setConfirm} />
+      <ConfirmChanges envs={[env]} value={confirm} onChange={setConfirm} />
     </FormDialog>
   );
 }

@@ -9,13 +9,14 @@ import LayersRounded from '@mui/icons-material/LayersRounded';
 import LockOpenRounded from '@mui/icons-material/LockOpenRounded';
 import LogoutRounded from '@mui/icons-material/LogoutRounded';
 import PersonRounded from '@mui/icons-material/PersonRounded';
+import RateReviewRounded from '@mui/icons-material/RateReviewRounded';
 import ShieldRounded from '@mui/icons-material/ShieldRounded';
 import TerminalRounded from '@mui/icons-material/TerminalRounded';
 import UnfoldMoreRounded from '@mui/icons-material/UnfoldMoreRounded';
 import type { SvgIconComponent } from '@mui/icons-material';
 import { Avatar, Badge, Box, Button, ButtonBase, Divider, ListSubheader, Menu, MenuItem, Stack, Typography } from '@mui/material';
 import { type ReactNode, useState } from 'react';
-import { NavLink, useNavigate, useParams } from 'react-router';
+import { NavLink, useLocation, useNavigate, useParams } from 'react-router';
 import { api, messageOf } from '../api/client';
 import { useCurrentOrg, useProjects, useUser } from '../api/hooks';
 import { lockEverywhere } from '../shared/hooks/useAutoLock';
@@ -31,6 +32,7 @@ export function NavRail({ onNavigate }: { onNavigate?: () => void }) {
   const me = useUser();
   const org = useCurrentOrg();
   const { projectId } = useParams();
+  const { pathname } = useLocation();
   const project = useProjects(org?.id).data?.find((p) => p.id === projectId);
   const attention = (project?.pending_keys ?? 0) > 0;
   const base = `/projects/${projectId ?? ''}`;
@@ -46,6 +48,9 @@ export function NavRail({ onNavigate }: { onNavigate?: () => void }) {
           <>
             <Destination to={`${base}/secrets`} icon={KeyRounded}>Secretos</Destination>
             <Destination to={`${base}/environments`} icon={LayersRounded}>Entornos</Destination>
+            {((project?.changes ?? 0) > 0 || pathname.endsWith('/changes')) && (
+              <Destination to={`${base}/changes`} icon={RateReviewRounded} end={!!project?.changes && <Count value={project.changes} alert={false} />}>Propuestas</Destination>
+            )}
             <Destination to={`${base}/members`} icon={GroupRounded} end={project && <Count value={project.members} alert={attention} hint={attention ? 'hay claves pendientes de aprobar' : undefined} />}>Miembros y accesos</Destination>
             <Destination to={`${base}/tokens`} icon={TerminalRounded}>Service Tokens y CLI</Destination>
             {project?.role === 'admin' && <Destination to={`${base}/audit-logs`} icon={HistoryRounded}>Auditoría</Destination>}

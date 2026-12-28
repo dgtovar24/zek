@@ -75,6 +75,8 @@ export interface ProjectSummary {
   members: number;
   pending_keys?: number;
   rotations?: number;
+  /** Propuestas de cambio abiertas. */
+  changes: number;
 }
 
 export interface Environment {
@@ -82,6 +84,9 @@ export interface Environment {
   name: string;
   slug: string;
   protected: boolean;
+  /** Otra persona tiene que aprobar cada cambio. */
+  require_approval: boolean;
+  changes: number;
   key_version: number;
   rotation_required: boolean;
   secrets: number;
@@ -147,6 +152,42 @@ export interface VersionDto {
   created_at: string;
 }
 
+export interface TrashDto {
+  id: string;
+  version: number;
+  ciphertext: B64;
+  deleted_at: string;
+  deleted_by: string;
+  purge_at: string;
+}
+
+export interface PersonalDto {
+  /** 0 si no hay ninguno; entonces faltan los demás campos. */
+  version: number;
+  ephemeral_key: B64;
+  ciphertext: B64;
+  signature: B64;
+}
+
+export interface BatchDto {
+  key_version: number;
+  confirm: string;
+  create: { id: string; ciphertext: B64 }[] | null;
+  update: { id: string; version: number; ciphertext: B64 }[] | null;
+  delete: string[] | null;
+  restore: string[] | null;
+}
+
+export interface ChangeDto {
+  id: string;
+  key_version: number;
+  note: B64 | null;
+  batch: BatchDto;
+  proposed_by: string;
+  proposed_name: string;
+  created_at: string;
+}
+
 export interface Invitation {
   id: string;
   username: string;
@@ -169,6 +210,7 @@ export interface ServiceToken {
   expires_at: string;
   last_used_at: string | null;
   created_by: string | null;
+  survives_rotation: boolean;
 }
 
 export interface AuditEvent {
