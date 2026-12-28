@@ -3,6 +3,7 @@ package client
 import (
 	"context"
 	"encoding/pem"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -102,10 +103,10 @@ func TestOldServer(t *testing.T) {
 	do := func(path string) error { return c.Do(context.Background(), http.MethodGet, path, nil, nil) }
 
 	reply = `{"error":"not_found","message":"No existe"}`
-	if err := do("/x"); err != ErrOldServer {
+	if err := do("/x"); !errors.Is(err, ErrOldServer) {
 		t.Error(err)
 	}
-	if err := do("/404"); err != ErrOldServer {
+	if err := do("/404"); !errors.Is(err, ErrOldServer) {
 		t.Error(err)
 	}
 	version = "2"
