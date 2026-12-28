@@ -1,6 +1,9 @@
 package http
 
 import (
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"regexp"
 	"strings"
@@ -121,7 +124,10 @@ func (s *Server) tokenTx(r *http.Request, fn func(q *db.Queries, t *db.ServiceTo
 	return s.store.Tx(r.Context(), database.Scope{OrgID: t.OrgID}, func(q *db.Queries) error { return fn(q, t) })
 }
 
-func (s *Server) tokenEnvironment(_ http.ResponseWriter, r *http.Request) (any, error) {
+// tokenEnvironment entrega el entorno del token. Si el cliente ya tiene esa
+// misma respuesta (If-None-Match), no la repite ni anota una lectura: así el
+// operador de Kubernetes puede preguntar a menudo sin llenar la auditoría.
+func (s *Server) tokenEnvironment(w http.ResponseWriter, r *http.Request) (any, error) {
 	var out map[string]any
 	err := s.tokenTx(r, func(q *db.Queries, t *db.ServiceToken) error {
 		e, err := q.LockEnvironmentShared(r.Context(), db.LockEnvironmentSharedParams{OrgID: t.OrgID, ProjectID: t.ProjectID, ID: t.EnvironmentID})
@@ -146,6 +152,16 @@ func (s *Server) tokenEnvironment(_ http.ResponseWriter, r *http.Request) (any, 
 		}
 		out = map[string]any{"org_id": t.OrgID, "project_id": t.ProjectID, "project_name": p.Name, "environment_id": e.ID, "environment_slug": e.Slug, "protected": e.Protected,
 			"can_write": t.CanWrite, "key_version": e.KeyVersion, "wrapped_key": t.WrappedKey, "wrap_key_version": t.KeyVersion, "key_links": links, "require_approval": e.RequireApproval, "secrets": secretsJSON(rows)}
+		raw, err := json.Marshal(out)
+		if err != nil {
+			return err
+		}
+		etag := fmt.Sprintf(`"%x"`, sha256.Sum256(raw))
+		// Un proxy que comprime puede haberlo marcado como débil.
+		if strings.TrimPrefix(r.Header.Get("If-None-Match"), "W/") == etag {
+			return errNotModified
+		}
+		w.Header().Set("ETag", etag)
 		return domain.Record(r.Context(), q, t.OrgID, s.actor(r), domain.Event{Action: domain.ActSecretRead, ResourceType: "environment", ResourceID: e.ID.String(), ProjectID: &t.ProjectID, EnvironmentID: &e.ID, Metadata: map[string]any{"count": len(rows)}})
 	})
 	return out, err

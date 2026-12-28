@@ -64,7 +64,7 @@ zek push .env               # sube lo que ya tienes, cifrado
 zek run -- npm run dev      # y borra el .env
 ```
 
-En CI/CD se usa un Service Token en lugar de tu cuenta: [plantillas para GitHub Actions, GitLab y Docker](docs/ci.md).
+En CI/CD se usa un Service Token en lugar de tu cuenta: [plantillas para GitHub Actions, GitLab y Docker](docs/ci.md). En Kubernetes, el [operador](docs/kubernetes.md) mantiene los `Secret` al día y los descifra dentro del clúster.
 
 ## Documentación
 
@@ -72,6 +72,7 @@ En CI/CD se usa un Service Token en lugar de tu cuenta: [plantillas para GitHub 
 | --- | --- |
 | [Operación](docs/operacion.md) | Certificados, copias, actualizaciones, auditoría y problemas habituales |
 | [CI/CD](docs/ci.md) | Usar Zek en GitHub Actions, GitLab CI y Docker |
+| [Kubernetes](docs/kubernetes.md) | Instalar y usar el operador |
 | [Agentes de IA](docs/mcp.md) | Servidor MCP que enseña los nombres de los secretos, sin sus valores |
 | [CLI](docs/zek_cli_spec.md) | Todos los comandos, variables y decisiones de seguridad |
 | [Modelo de amenazas](THREAT_MODEL.md) | De qué protege Zek y de qué no |
@@ -97,9 +98,9 @@ make help     # el resto
 
 ```text
 backend/    API en Go, migraciones y consultas SQL
-cli/        zek, la herramienta de terminal
+cli/        zek, la herramienta de terminal, y el operador de Kubernetes
 frontend/   aplicación web en React
-deploy/     Dockerfile, Compose, Caddy y pruebas del despliegue
+deploy/     Dockerfile, Compose, Caddy, Kubernetes y pruebas del despliegue
 docs/       especificaciones, decisiones y vectores criptográficos
 landing/    página de presentación e instalador de la CLI
 ```

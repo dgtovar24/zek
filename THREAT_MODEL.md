@@ -37,7 +37,7 @@ Es la hipótesis de partida. Sigue sin poder leer lo guardado, y esto es lo que 
 | Darte una clave de entorno suya para que cifres con ella | Cada clave va firmada por quien da acceso, y esa persona tiene que estar en tus huellas confirmadas |
 | Cambiar la clave pública de alguien | La huella fijada, firmada por ti, deja de coincidir: Zek se detiene y avisa |
 | Presentarse como un compañero nuevo | Hay que confirmar la huella a mano. Quien entra por invitación comprueba la de quien le invitó, que viaja en el propio enlace, en la parte que el navegador no envía |
-| Devolver una versión antigua | El cliente recuerda la última vista: la web con la pestaña abierta, la CLI en disco |
+| Devolver una versión antigua | El cliente recuerda la última vista: la web con la pestaña abierta, la CLI en disco, el operador de Kubernetes mientras está en marcha |
 | Rebajar Argon2id para adivinar la contraseña | El cliente rechaza parámetros por debajo del mínimo |
 | Dar a un Service Token una clave suya al rotar | Cada enlace depende de la clave anterior, que el servidor no tiene |
 | Meter un token inventado para que la próxima rotación le dé la clave | La clave del token va firmada por quien lo creó, y se comprueba antes de rotar |
@@ -80,6 +80,10 @@ Eso **no** impide que lea los valores por otro camino. Si puede ejecutar órdene
 - **Que tuvo la clave y además controla el servidor:** con las dos cosas podría desviar un Service Token hacia una clave suya en la siguiente rotación. Si temes ese caso, anula todos los tokens al rotar.
 - **Que administra la organización:** puede gestionar cualquier proyecto, pero no descifra un entorno hasta que alguien con la clave se la da. Queda en la auditoría.
 - **Que puede escribir secretos:** puede influir en los programas que los reciben, porque algunas variables de entorno cambian su comportamiento (`NODE_OPTIONS`, `LD_PRELOAD`). Da permiso de escritura con la misma prudencia que acceso al código y, en los entornos delicados, exige que otra persona apruebe los cambios.
+
+### Alguien está en el clúster de Kubernetes
+
+El [operador](docs/kubernetes.md) descifra dentro del clúster y deja los valores en un `Secret`: desde ahí los protege Kubernetes, no Zek. Quien administre el clúster los puede leer, igual que el Service Token. Quien solo pueda crear un `ZekSecret` no puede usar credenciales de otro espacio de nombres, enviar el token a otro servidor, pisar un `Secret` ajeno ni crear credenciales de Kubernetes.
 
 ### Alguien altera el registro
 
