@@ -174,7 +174,7 @@ export function RotateDialog({ env, onClose }: { env: Environment; onClose: () =
     <FormDialog title={`¿Rotar la clave de ${env.name}?`} submit="Rotar clave" disabled={!members.data || !isConfirmed([env], confirm)} onClose={onClose} onSubmit={submit}>
       <Typography>Este navegador generará una clave nueva y volverá a cifrar con ella {plural(env.secrets, 'secreto')}, con todo su historial. El equipo conserva el acceso.</Typography>
       <FormControlLabel control={<Checkbox checked={revokeTokens} onChange={(_, v) => setRevokeTokens(v)} />} label="Revocar también sus Service Tokens" />
-      <Typography variant="body2" color="textSecondary">{revokeTokens ? 'Habrá que generar otros y actualizarlos donde se usen.' : 'Si no, siguen funcionando con la clave nueva. Márcalo si crees que alguien pudo copiarlos.'}</Typography>
+      <Typography variant="body2" color="textSecondary">{revokeTokens ? 'Habrá que generar otros y actualizarlos donde se usen.' : 'Si no, siguen funcionando con la clave nueva, salvo los que en su lista dicen «Se pierde al rotar». Márcalo si crees que alguien pudo copiarlos.'}</Typography>
       {env.changes > 0 && <Alert severity="warning">Se {env.changes === 1 ? 'descartará la propuesta de cambio abierta' : `descartarán las ${env.changes} propuestas de cambio abiertas`}: están cifradas con la clave anterior.</Alert>}
       <ConfirmProtected envs={[env]} value={confirm} onChange={setConfirm} />
     </FormDialog>

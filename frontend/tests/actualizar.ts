@@ -66,12 +66,16 @@ test('actualizar el servidor conserva lo que había', async ({ ana, open }) => {
     expect(zek(...read)).toMatchObject({ code: 0, out: `${db}|${old}` });
   });
 
-  await test.step('rotar la clave vuelve a cifrar lo de antes', async () => {
+  await test.step('rotar la clave vuelve a cifrar lo de antes, y avisa de los tokens que se pierden', async () => {
+    await ana.link('Service Tokens y CLI').click();
+    await expect(ana.page.getByRole('row', { name: /^CI/ })).toContainText('Se pierde al rotar');
     await ana.link('Entornos').click();
     await ana.button('Acciones de Development').click();
     await ana.page.getByRole('menuitem', { name: 'Rotar clave' }).click();
     await ana.button('Rotar clave').click();
     await ana.closed();
+    await expect(ana.page.getByText('Ya no funcionan estos tokens: CI.')).toBeVisible();
+    expect(zek(...read).err).toContain('se ha revocado');
     await ana.link('Secretos').click();
     await ana.expectValue('DATABASE_URL', db);
   });
