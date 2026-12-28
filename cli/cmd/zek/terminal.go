@@ -19,7 +19,7 @@ import (
 type terminal struct {
 	in, out *os.File
 	lines   *bufio.Reader
-	off     bool // nunca pregunta, aunque haya consola
+	off     bool // no preguntar aunque haya consola
 }
 
 var errNoTerminal = errors.New("hace falta una terminal interactiva")

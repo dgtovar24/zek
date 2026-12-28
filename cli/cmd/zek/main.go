@@ -82,7 +82,7 @@ En CI/CD define ZEK_SERVER y ZEK_TOKEN (o ZEK_TOKEN_FILE) y usa zek run.`,
 		RunE: func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
 	}
 	root.PersistentFlags().StringVar(&a.caCert, "ca-cert", os.Getenv("ZEK_CA_CERT"), "`archivo` PEM de la única autoridad en la que confiar (o ZEK_CA_CERT)")
-	root.AddCommand(a.loginCmd(), a.logoutCmd(), a.statusCmd(), a.initCmd(), a.runCmd(), a.secretsCmd(), a.pullCmd(), a.pushCmd(), a.mcpCmd())
+	root.AddCommand(a.loginCmd(), a.logoutCmd(), a.statusCmd(), a.initCmd(), a.runCmd(), a.secretsCmd(), a.pullCmd(), a.pushCmd())
 	root.CompletionOptions.HiddenDefaultCmd = true
 	root.SetHelpCommand(&cobra.Command{Hidden: true})
 	root.SetUsageTemplate(usage)
@@ -90,6 +90,7 @@ En CI/CD define ZEK_SERVER y ZEK_TOKEN (o ZEK_TOKEN_FILE) y usa zek run.`,
 	root.SetFlagErrorFunc(func(c *cobra.Command, err error) error {
 		return fmt.Errorf("opción no válida (%w). Consulta «%s --help»", err, c.CommandPath())
 	})
+	root.AddCommand(a.mcpCmd())
 	spanish(root)
 	return root
 }
