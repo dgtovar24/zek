@@ -169,15 +169,10 @@ jobs:
       - name: App de escritorio
         if: runner.os == 'macOS'
         run: |
-          cd "$RUNNER_TEMP"
           app="zek_desktop_darwin_$(uname -m | sed s/x86_64/amd64/).zip"
           curl -fsSLO "$ZEK_DOWNLOAD_URL/$app"
           curl -fsSL "$ZEK_DOWNLOAD_URL/SHA256SUMS" | grep " $app\$" | shasum -a 256 -c -
-          unzip -q "$app"
-          codesign --verify --deep --strict Zek.app
-          Zek.app/Contents/MacOS/Zek &
-          sleep 15
-          kill $! # falla si la app ya se había cerrado
+          desktop/scripts/smoke-macos.sh "$app"
       - name: Con curl y tar
         if: runner.os == 'Windows'
         shell: pwsh
