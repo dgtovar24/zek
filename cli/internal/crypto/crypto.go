@@ -310,6 +310,7 @@ type Secret struct {
 	Value   string   `json:"value"`
 	Tags    []string `json:"tags"`
 	Comment string   `json:"comment"`
+	RenewAt string   `json:"renew_at,omitempty"` // AAAA-MM-DD, o vacío
 }
 
 func (r EnvRef) secretAAD(id uuid.UUID, version uint32) []byte {
@@ -383,6 +384,133 @@ func (t *Token) OpenEnvKey(wrapped []byte, r EnvRef) ([]byte, error) {
 // SealEnvKey envuelve la EnvironmentKey para un token.
 func (t *Token) SealEnvKey(envKey []byte, r EnvRef) []byte {
 	return Seal(t.WrapKey, envKey, r.tokenAAD(t.PublicID))
+}
+
+// identity es el par X25519 del token. Sale de wrap_key, así que el token no
+// cambia de forma y el servidor sigue sin poder calcularlo.
+func (t *Token) identity() *ecdh.PrivateKey {
+	raw := Derive(t.WrapKey, nil, "zek-v1-token-x25519")
+	defer clear(raw)
+	k, err := ecdh.X25519().NewPrivateKey(raw)
+	if err != nil {
+		panic(err) // siempre mide 32 bytes
+	}
+	return k
+}
+
+// PublicKey es la clave que el servidor guarda para poder rotar sin el token.
+func (t *Token) PublicKey() []byte { return t.identity().PublicKey().Bytes() }
+
+// TokenKeyMessage es lo que firma quien crea el token para responder de su
+// clave pública.
+func (r EnvRef) TokenKeyMessage(public []byte, publicID string) []byte {
+	return Context("zek-v1-token-key", r.Org[:], r.Project[:], r.Env[:], public, []byte(publicID))
+}
+
+const infoTokenLink = "zek-v1-token-link" // #nosec G101 -- es un dominio, no una credencial
+
+func (r EnvRef) linkAAD(publicID string) []byte {
+	return Context(infoTokenLink, r.Org[:], r.Project[:], r.Env[:], u32(r.KeyVersion), []byte(publicID))
+}
+
+// linkKey exige las dos cosas: el par del token y la clave de entorno anterior.
+// Con la primera sola, un servidor podría colar una clave suya; con la segunda
+// sola, quien perdió el acceso seguiría leyendo.
+func linkKey(priv *ecdh.PrivateKey, peer, eph, recipient, oldKey []byte) ([]byte, error) {
+	pub, err := ecdh.X25519().NewPublicKey(peer)
+	if err != nil {
+		return nil, ErrIntegrity
+	}
+	shared, err := priv.ECDH(pub)
+	if err != nil {
+		return nil, ErrIntegrity
+	}
+	ikm := append(shared, oldKey...)
+	defer clear(ikm)
+	defer clear(shared)
+	return Derive(ikm, append(append([]byte{}, eph...), recipient...), infoTokenLink), nil
+}
+
+// SealTokenLink lleva un token de oldKey a newKey al rotar. r es el entorno con
+// la versión nueva.
+func SealTokenLink(recipient, oldKey, newKey []byte, r EnvRef, publicID string) (*Envelope, error) {
+	eph, err := ecdh.X25519().GenerateKey(rand.Reader)
+	if err != nil {
+		return nil, err
+	}
+	return sealTokenLink(eph, Random(nonceSize), recipient, oldKey, newKey, r, publicID)
+}
+
+func sealTokenLink(eph *ecdh.PrivateKey, nonce, recipient, oldKey, newKey []byte, r EnvRef, publicID string) (*Envelope, error) {
+	pub := eph.PublicKey().Bytes()
+	k, err := linkKey(eph, recipient, pub, recipient, oldKey)
+	if err != nil {
+		return nil, err
+	}
+	defer clear(k)
+	return &Envelope{pub, sealWith(k, nonce, newKey, r.linkAAD(publicID))}, nil
+}
+
+// OpenLink abre un enlace con la clave de entorno de la versión anterior.
+func (t *Token) OpenLink(e *Envelope, oldKey []byte, r EnvRef) ([]byte, error) {
+	id := t.identity()
+	k, err := linkKey(id, e.EphemeralKey, e.EphemeralKey, id.PublicKey().Bytes(), oldKey)
+	if err != nil {
+		return nil, err
+	}
+	defer clear(k)
+	return Open(k, e.Ciphertext, r.linkAAD(t.PublicID))
+}
+
+// ------------------------------------------------------- Valores personales
+
+const infoPersonal = "zek-v1-personal"
+
+type personal struct {
+	Values map[string]string `json:"values"`
+}
+
+func (r EnvRef) personalAAD(user uuid.UUID, version uint32) []byte {
+	return Context(infoPersonal, r.Org[:], r.Project[:], r.Env[:], user[:], u32(version))
+}
+
+// SealPersonal cifra los valores personales para la propia persona. Va firmado
+// porque el servidor conoce su clave pública y podría fabricar un sobre.
+func (id *Identity) SealPersonal(values map[string]string, r EnvRef, user uuid.UUID, version uint32) (*Envelope, []byte, error) {
+	b, err := json.Marshal(personal{values})
+	if err != nil {
+		return nil, nil, err
+	}
+	defer clear(b)
+	aad := r.personalAAD(user, version)
+	e, err := SealTo(id.enc.PublicKey().Bytes(), b, infoPersonal, aad)
+	if err != nil {
+		return nil, nil, err
+	}
+	return e, id.Sign(append(append(aad, e.EphemeralKey...), e.Ciphertext...)), nil
+}
+
+// OpenPersonal comprueba la firma propia y descifra los valores personales.
+func (id *Identity) OpenPersonal(e *Envelope, sig []byte, r EnvRef, user uuid.UUID, version uint32) (map[string]string, error) {
+	aad := r.personalAAD(user, version)
+	if !Verify(id.Public().Sign, append(append(append([]byte{}, aad...), e.EphemeralKey...), e.Ciphertext...), sig) {
+		return nil, ErrIntegrity
+	}
+	b, err := id.OpenEnvelope(e, infoPersonal, aad)
+	if err != nil {
+		return nil, err
+	}
+	defer clear(b)
+	var p personal
+	if err := json.Unmarshal(b, &p); err != nil {
+		return nil, ErrIntegrity
+	}
+	return p.Values, nil
+}
+
+// SealNote cifra el motivo de una propuesta de cambio con la clave del entorno.
+func (r EnvRef) SealNote(envKey []byte, change uuid.UUID, note string) []byte {
+	return Seal(envKey, []byte(note), Context("zek-v1-change-note", r.Org[:], r.Project[:], r.Env[:], change[:], u32(r.KeyVersion)))
 }
 
 // ------------------------------------------------------------ Recovery Kit

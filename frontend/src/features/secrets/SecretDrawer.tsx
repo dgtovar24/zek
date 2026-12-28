@@ -1,38 +1,49 @@
 import CloseRounded from '@mui/icons-material/CloseRounded';
 import ContentCopyRounded from '@mui/icons-material/ContentCopyRounded';
+import DeleteRounded from '@mui/icons-material/DeleteRounded';
 import EditRounded from '@mui/icons-material/EditRounded';
+import PersonRounded from '@mui/icons-material/PersonRounded';
 import SettingsBackupRestoreRounded from '@mui/icons-material/SettingsBackupRestoreRounded';
 import VisibilityOffRounded from '@mui/icons-material/VisibilityOffRounded';
 import VisibilityRounded from '@mui/icons-material/VisibilityRounded';
-import { Box, Drawer, Stack, Typography } from '@mui/material';
+import { Alert, Box, Button, Drawer, Stack, Typography } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
 import { type ReactNode, useState } from 'react';
+import { messageOf } from '../../api/client';
 import { VAULT } from '../../api/query';
 import type { Environment } from '../../api/types';
 import { loadVersions, type OpenEnvironment, type Secret, type SecretVersion } from '../../api/vault';
 import { useCopySecret } from '../../shared/hooks/useClipboard';
+import { day } from '../../shared/lib/format';
+import type { Resolve } from '../../shared/lib/refs';
 import { CodeBlock, IconAction, Loaded, Tag, When } from '../../shared/ui/basics';
 import { FormDialog } from '../../shared/ui/dialogs';
-import { type Confirmations, ConfirmProtected, isConfirmed } from '../../shared/ui/env';
-import { notify } from '../../stores/ui';
+import { canChange, type Confirmations, ConfirmChanges } from '../../shared/ui/env';
 import { run } from '../tokens/snippets';
 import { edit } from './logic';
+import { PersonalValueDialog, RemovePersonalDialog } from './PersonalDialogs';
+import { RenewTag } from './RenewTag';
 import { SecretValue } from './SecretValue';
-import { useWriter } from './useWriter';
+import { announce, useWriter } from './useWriter';
 
 interface Props {
   env: Environment;
   vault: OpenEnvironment;
   secret: Secret;
+  resolve: Resolve;
+  /** Valor propio de quien mira, si lo tiene. */
+  personal: string | undefined;
   onEdit: () => void;
   onClose: () => void;
 }
 
 /** Hoja lateral con el detalle y el historial de un secreto. */
-export function SecretDrawer({ env, vault, secret, onEdit, onClose }: Props) {
+export function SecretDrawer({ env, vault, secret, resolve, personal, onEdit, onClose }: Props) {
   const copy = useCopySecret();
   const [visible, setVisible] = useState(false);
   const [restoring, setRestoring] = useState<SecretVersion | null>(null);
+  const [own, setOwn] = useState<'edit' | 'remove' | null>(null);
+  const result = resolved(resolve, secret);
   const versions = useQuery({ queryKey: [VAULT, 'versions', secret.id, secret.version, vault.ref.keyVersion], queryFn: () => loadVersions(vault, secret.id) });
 
   return (
@@ -58,6 +69,37 @@ export function SecretDrawer({ env, vault, secret, onEdit, onClose }: Props) {
             <SecretValue value={secret.value} visible={visible} />
           </Row>
         </Block>
+        {result && (
+          <Block title="Resultado, con sus referencias">
+            {result.error ? <Alert severity="warning">{result.error}</Alert> : (
+              <Row actions={<IconAction label="Copiar resultado" icon={ContentCopyRounded} onClick={() => void copy(result.value, secret.key)} />}><SecretValue value={result.value} visible={visible} /></Row>
+            )}
+          </Block>
+        )}
+        <Block title="Tu valor personal">
+          {personal === undefined ? (
+            <Stack sx={{ alignItems: 'flex-start', gap: 0.5 }}>
+              <Typography color="textSecondary">Usas el del equipo. Puedes poner otro que solo veas y uses tú.</Typography>
+              <Button startIcon={<PersonRounded />} onClick={() => setOwn('edit')} sx={{ ml: -1 }}>Poner un valor mío</Button>
+            </Stack>
+          ) : (
+            <Row
+              actions={
+                <>
+                  <IconAction label="Editar tu valor" icon={EditRounded} onClick={() => setOwn('edit')} />
+                  <IconAction label="Quitar tu valor" icon={DeleteRounded} onClick={() => setOwn('remove')} />
+                </>
+              }
+            >
+              <SecretValue value={personal} visible={visible} />
+            </Row>
+          )}
+        </Block>
+        {secret.renew_at && (
+          <Block title="Renovar antes del">
+            <Stack direction="row" sx={{ gap: 1, alignItems: 'center', flexWrap: 'wrap' }}><Typography>{day(`${secret.renew_at}T12:00`)}</Typography><RenewTag date={secret.renew_at} /></Stack>
+          </Block>
+        )}
         {secret.tags.length > 0 && <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap' }}>{secret.tags.map((t) => <Tag key={t}>{t}</Tag>)}</Stack>}
         <Block title="Comentario">
           <Typography color={secret.comment ? 'textPrimary' : 'textSecondary'} sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{secret.comment || 'Sin comentario.'}</Typography>
@@ -73,9 +115,21 @@ export function SecretDrawer({ env, vault, secret, onEdit, onClose }: Props) {
         </Block>
         <Block title="Usarlo en la terminal"><CodeBlock label="Comando" code={run(env.slug, '…')} /></Block>
       </Stack>
+      {own === 'edit' && <PersonalValueDialog env={env} name={secret.key} value={personal ?? ''} onClose={() => setOwn(null)} />}
+      {own === 'remove' && <RemovePersonalDialog env={env} name={secret.key} onClose={() => setOwn(null)} />}
       {restoring && <RestoreDialog env={env} secret={secret} version={restoring} onClose={() => setRestoring(null)} />}
     </Drawer>
   );
+}
+
+/** Lo que recibe el programa, si el valor usa otros secretos. */
+function resolved(resolve: Resolve, s: Secret): { value: string; error?: string } | null {
+  try {
+    const value = resolve(s.key);
+    return value === s.value ? null : { value };
+  } catch (e) {
+    return { value: '', error: messageOf(e) };
+  }
 }
 
 function Version({ v, current, name, canRestore, onRestore }: { v: SecretVersion; current: boolean; name: string; canRestore: boolean; onRestore: () => void }) {
@@ -109,18 +163,18 @@ function RestoreDialog({ env, secret, version, onClose }: { env: Environment; se
   const submit = async () => {
     const { data } = version;
     if (!data) return;
-    // Se restaura el valor, no el nombre: cambiarlo podría pisar otra clave.
-    await apply([env], (o) => {
+    // Se restaura el valor, no el nombre (podría pisar otra clave) ni la fecha de renovación.
+    const done = await apply([env], (o) => {
       const now = o.secrets.find((s) => s.id === secret.id);
-      return now ? edit(now, { ...data, key: now.key }) : {};
-    });
+      return now ? edit(now, { ...data, key: now.key, renew_at: now.renew_at }) : {};
+    }, confirm);
     onClose();
-    notify(`${secret.key} vuelve al valor de v${version.version}.`);
+    announce(done, () => `${secret.key} vuelve al valor de v${version.version}.`);
   };
   return (
-    <FormDialog title={`¿Restaurar v${version.version}?`} submit="Restaurar esta versión" disabled={!isConfirmed([env], confirm)} onClose={onClose} onSubmit={submit}>
+    <FormDialog title={`¿Restaurar v${version.version}?`} submit="Restaurar esta versión" disabled={!canChange([env], confirm)} onClose={onClose} onSubmit={submit}>
       <Typography>Se crea la v{secret.version + 1} con el valor de entonces. El valor actual queda en el historial.</Typography>
-      <ConfirmProtected envs={[env]} value={confirm} onChange={setConfirm} />
+      <ConfirmChanges envs={[env]} value={confirm} onChange={setConfirm} />
     </FormDialog>
   );
 }

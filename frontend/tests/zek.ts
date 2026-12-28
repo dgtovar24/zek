@@ -6,9 +6,10 @@ export const ANA = { username: 'ana', name: 'Ana Ruiz', password: 'caballo pila 
 export const BRUNO = { username: 'bruno', name: 'Bruno Sanz', password: 'jirafa lenta come nubes 7' };
 export const CARLA = { username: 'carla', name: 'Carla Gil', password: 'tejado azul con ruedas 41' };
 export const DORA = { username: 'dora', name: 'Dora Vega', password: 'montaña rusa de papel 58' };
+export const ELENA = { username: 'elena', name: 'Elena Mora', password: 'faro verde sin escalera 26' };
 export type Account = typeof ANA;
 
-const private_ = new Set([ANA, BRUNO, CARLA, DORA].map((a) => a.password));
+const private_ = new Set([ANA, BRUNO, CARLA, DORA, ELENA].map((a) => a.password));
 
 /** Marca un texto como secreto: la prueba falla si aparece en una petición. */
 export function secret<T extends string>(s: T): T {

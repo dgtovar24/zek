@@ -1,4 +1,5 @@
 import AddRounded from '@mui/icons-material/AddRounded';
+import AutorenewRounded from '@mui/icons-material/AutorenewRounded';
 import EditNoteRounded from '@mui/icons-material/EditNoteRounded';
 import MenuBookRounded from '@mui/icons-material/MenuBookRounded';
 import SmartToyRounded from '@mui/icons-material/SmartToyRounded';
@@ -70,7 +71,7 @@ function TokenTable({ create }: { create: React.ReactNode }) {
                           <Typography variant="body2" color="textSecondary">{t.ip_allowlist.length ? `Solo desde ${t.ip_allowlist.join(', ')}` : 'Desde cualquier IP'}</Typography>
                         </TableCell>
                         <TableCell>{env && <EnvTag env={{ ...env, protected: false }} />}</TableCell>
-                        <TableCell><Tag icon={t.can_write ? EditNoteRounded : VisibilityRounded}>{t.can_write ? 'Lectura y escritura' : 'Solo lectura'}</Tag></TableCell>
+                        <TableCell><Stack sx={{ gap: 0.5, alignItems: 'flex-start' }}><Tag icon={t.can_write ? EditNoteRounded : VisibilityRounded}>{t.can_write ? 'Lectura y escritura' : 'Solo lectura'}</Tag>{!t.survives_rotation && <Tag icon={AutorenewRounded} tone="warning">Se pierde al rotar</Tag>}</Stack></TableCell>
                         <TableCell><Stack><When iso={t.created_at} />{t.created_by && <Typography variant="body2" color="textSecondary">por {t.created_by}</Typography>}</Stack></TableCell>
                         <TableCell>{soon(t) ? <Tag tone="warning">{day(t.expires_at)}</Tag> : day(t.expires_at)}</TableCell>
                         <TableCell>{t.last_used_at ? <When iso={t.last_used_at} /> : 'Nunca'}</TableCell>

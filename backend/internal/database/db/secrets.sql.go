@@ -13,9 +13,32 @@ import (
 	"github.com/google/uuid"
 )
 
+const addTokenLink = `-- name: AddTokenLink :exec
+INSERT INTO service_token_links (org_id, token_id, key_version, ephemeral_key, ciphertext) VALUES ($1, $2, $3, $4, $5)
+`
+
+type AddTokenLinkParams struct {
+	OrgID        uuid.UUID
+	TokenID      uuid.UUID
+	KeyVersion   int32
+	EphemeralKey []byte
+	Ciphertext   []byte
+}
+
+func (q *Queries) AddTokenLink(ctx context.Context, arg AddTokenLinkParams) error {
+	_, err := q.db.Exec(ctx, addTokenLink,
+		arg.OrgID,
+		arg.TokenID,
+		arg.KeyVersion,
+		arg.EphemeralKey,
+		arg.Ciphertext,
+	)
+	return err
+}
+
 const bumpSecret = `-- name: BumpSecret :execrows
 UPDATE secrets SET current_version = $1, updated_at = now()
-WHERE org_id = $2 AND environment_id = $3 AND id = $4 AND current_version = $1 - 1
+WHERE org_id = $2 AND environment_id = $3 AND id = $4 AND current_version = $1 - 1 AND deleted_at IS NULL
 `
 
 type BumpSecretParams struct {
@@ -54,6 +77,90 @@ func (q *Queries) CountEnvVersions(ctx context.Context, arg CountEnvVersionsPara
 	return count, err
 }
 
+const countWriters = `-- name: CountWriters :one
+SELECT count(*) FROM environment_key_wraps w
+JOIN project_members m ON m.project_id = w.project_id AND m.user_id = w.user_id
+JOIN org_members o ON o.org_id = w.org_id AND o.user_id = w.user_id
+LEFT JOIN environment_permissions p ON p.environment_id = w.environment_id AND p.user_id = w.user_id
+WHERE w.org_id = $1 AND w.environment_id = $2 AND (m.role = 'admin' OR o.role = 'admin' OR (m.role = 'developer' AND p.can_write))
+`
+
+type CountWritersParams struct {
+	OrgID         uuid.UUID
+	EnvironmentID uuid.UUID
+}
+
+// Personas que pueden escribir en el entorno y tienen su clave.
+func (q *Queries) CountWriters(ctx context.Context, arg CountWritersParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countWriters, arg.OrgID, arg.EnvironmentID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const createChange = `-- name: CreateChange :exec
+INSERT INTO change_requests (id, org_id, project_id, environment_id, key_version, note, batch, proposed_by, proposed_name)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+`
+
+type CreateChangeParams struct {
+	ID            uuid.UUID
+	OrgID         uuid.UUID
+	ProjectID     uuid.UUID
+	EnvironmentID uuid.UUID
+	KeyVersion    int32
+	Note          []byte
+	Batch         []byte
+	ProposedBy    uuid.UUID
+	ProposedName  string
+}
+
+func (q *Queries) CreateChange(ctx context.Context, arg CreateChangeParams) error {
+	_, err := q.db.Exec(ctx, createChange,
+		arg.ID,
+		arg.OrgID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.KeyVersion,
+		arg.Note,
+		arg.Batch,
+		arg.ProposedBy,
+		arg.ProposedName,
+	)
+	return err
+}
+
+const createPersonal = `-- name: CreatePersonal :execrows
+INSERT INTO personal_values (org_id, project_id, environment_id, user_id, version, ephemeral_key, ciphertext, signature)
+VALUES ($1, $2, $3, $4, 1, $5, $6, $7) ON CONFLICT DO NOTHING
+`
+
+type CreatePersonalParams struct {
+	OrgID         uuid.UUID
+	ProjectID     uuid.UUID
+	EnvironmentID uuid.UUID
+	UserID        uuid.UUID
+	EphemeralKey  []byte
+	Ciphertext    []byte
+	Signature     []byte
+}
+
+func (q *Queries) CreatePersonal(ctx context.Context, arg CreatePersonalParams) (int64, error) {
+	result, err := q.db.Exec(ctx, createPersonal,
+		arg.OrgID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.UserID,
+		arg.EphemeralKey,
+		arg.Ciphertext,
+		arg.Signature,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const createSecret = `-- name: CreateSecret :exec
 INSERT INTO secrets (id, org_id, project_id, environment_id, current_version) VALUES ($1, $2, $3, $4, 1)
 `
@@ -76,8 +183,8 @@ func (q *Queries) CreateSecret(ctx context.Context, arg CreateSecretParams) erro
 }
 
 const createToken = `-- name: CreateToken :exec
-INSERT INTO service_tokens (id, public_id, org_id, project_id, environment_id, name, can_write, auth_hash, wrapped_key, key_version, ip_allowlist, created_by, expires_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+INSERT INTO service_tokens (id, public_id, org_id, project_id, environment_id, name, can_write, auth_hash, wrapped_key, key_version, enc_public_key, key_signature, ip_allowlist, created_by, expires_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
 `
 
 type CreateTokenParams struct {
@@ -91,6 +198,8 @@ type CreateTokenParams struct {
 	AuthHash      []byte
 	WrappedKey    []byte
 	KeyVersion    int32
+	EncPublicKey  []byte
+	KeySignature  []byte
 	IpAllowlist   []netip.Prefix
 	CreatedBy     *uuid.UUID
 	ExpiresAt     time.Time
@@ -108,6 +217,8 @@ func (q *Queries) CreateToken(ctx context.Context, arg CreateTokenParams) error 
 		arg.AuthHash,
 		arg.WrappedKey,
 		arg.KeyVersion,
+		arg.EncPublicKey,
+		arg.KeySignature,
 		arg.IpAllowlist,
 		arg.CreatedBy,
 		arg.ExpiresAt,
@@ -115,26 +226,75 @@ func (q *Queries) CreateToken(ctx context.Context, arg CreateTokenParams) error 
 	return err
 }
 
-const deleteSecret = `-- name: DeleteSecret :execrows
-DELETE FROM secrets WHERE org_id = $1 AND environment_id = $2 AND id = $3
+const deleteChange = `-- name: DeleteChange :exec
+DELETE FROM change_requests WHERE org_id = $1 AND id = $2
 `
 
-type DeleteSecretParams struct {
-	OrgID         uuid.UUID
-	EnvironmentID uuid.UUID
-	ID            uuid.UUID
+type DeleteChangeParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
 }
 
-func (q *Queries) DeleteSecret(ctx context.Context, arg DeleteSecretParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteSecret, arg.OrgID, arg.EnvironmentID, arg.ID)
+func (q *Queries) DeleteChange(ctx context.Context, arg DeleteChangeParams) error {
+	_, err := q.db.Exec(ctx, deleteChange, arg.OrgID, arg.ID)
+	return err
+}
+
+const dropChanges = `-- name: DropChanges :many
+DELETE FROM change_requests WHERE org_id = $1 AND environment_id = $2 RETURNING id
+`
+
+type DropChangesParams struct {
+	OrgID         uuid.UUID
+	EnvironmentID uuid.UUID
+}
+
+func (q *Queries) DropChanges(ctx context.Context, arg DropChangesParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, dropChanges, arg.OrgID, arg.EnvironmentID)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return result.RowsAffected(), nil
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const expiredTrashOrgs = `-- name: ExpiredTrashOrgs :many
+SELECT expired_trash($1::timestamptz)::uuid
+`
+
+func (q *Queries) ExpiredTrashOrgs(ctx context.Context, before time.Time) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, expiredTrashOrgs, before)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var column_1 uuid.UUID
+		if err := rows.Scan(&column_1); err != nil {
+			return nil, err
+		}
+		items = append(items, column_1)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const findToken = `-- name: FindToken :one
-SELECT id, public_id, org_id, project_id, environment_id, name, can_write, auth_hash, wrapped_key, key_version, ip_allowlist, created_by, created_at, expires_at, last_used_at, revoked_at FROM service_tokens WHERE public_id = $1 AND revoked_at IS NULL AND expires_at > now()
+SELECT id, public_id, org_id, project_id, environment_id, name, can_write, auth_hash, wrapped_key, key_version, ip_allowlist, created_by, created_at, expires_at, last_used_at, revoked_at, enc_public_key, key_signature FROM service_tokens WHERE public_id = $1 AND revoked_at IS NULL AND expires_at > now()
 `
 
 func (q *Queries) FindToken(ctx context.Context, publicID string) (ServiceToken, error) {
@@ -157,12 +317,41 @@ func (q *Queries) FindToken(ctx context.Context, publicID string) (ServiceToken,
 		&i.ExpiresAt,
 		&i.LastUsedAt,
 		&i.RevokedAt,
+		&i.EncPublicKey,
+		&i.KeySignature,
+	)
+	return i, err
+}
+
+const getPersonal = `-- name: GetPersonal :one
+SELECT org_id, project_id, environment_id, user_id, version, ephemeral_key, ciphertext, signature, updated_at FROM personal_values WHERE org_id = $1 AND environment_id = $2 AND user_id = $3
+`
+
+type GetPersonalParams struct {
+	OrgID         uuid.UUID
+	EnvironmentID uuid.UUID
+	UserID        uuid.UUID
+}
+
+func (q *Queries) GetPersonal(ctx context.Context, arg GetPersonalParams) (PersonalValue, error) {
+	row := q.db.QueryRow(ctx, getPersonal, arg.OrgID, arg.EnvironmentID, arg.UserID)
+	var i PersonalValue
+	err := row.Scan(
+		&i.OrgID,
+		&i.ProjectID,
+		&i.EnvironmentID,
+		&i.UserID,
+		&i.Version,
+		&i.EphemeralKey,
+		&i.Ciphertext,
+		&i.Signature,
+		&i.UpdatedAt,
 	)
 	return i, err
 }
 
 const getSecret = `-- name: GetSecret :one
-SELECT id, org_id, project_id, environment_id, current_version, created_at, updated_at FROM secrets WHERE org_id = $1 AND environment_id = $2 AND id = $3
+SELECT id, org_id, project_id, environment_id, current_version, created_at, updated_at, deleted_at, deleted_by_name FROM secrets WHERE org_id = $1 AND environment_id = $2 AND id = $3 AND deleted_at IS NULL
 `
 
 type GetSecretParams struct {
@@ -182,6 +371,8 @@ func (q *Queries) GetSecret(ctx context.Context, arg GetSecretParams) (Secret, e
 		&i.CurrentVersion,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
+		&i.DeletedByName,
 	)
 	return i, err
 }
@@ -214,6 +405,46 @@ func (q *Queries) InsertSecretVersion(ctx context.Context, arg InsertSecretVersi
 		arg.AuthorName,
 	)
 	return err
+}
+
+const listChanges = `-- name: ListChanges :many
+SELECT id, org_id, project_id, environment_id, key_version, note, batch, proposed_by, proposed_name, created_at FROM change_requests WHERE org_id = $1 AND environment_id = $2 ORDER BY created_at
+`
+
+type ListChangesParams struct {
+	OrgID         uuid.UUID
+	EnvironmentID uuid.UUID
+}
+
+func (q *Queries) ListChanges(ctx context.Context, arg ListChangesParams) ([]ChangeRequest, error) {
+	rows, err := q.db.Query(ctx, listChanges, arg.OrgID, arg.EnvironmentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ChangeRequest{}
+	for rows.Next() {
+		var i ChangeRequest
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrgID,
+			&i.ProjectID,
+			&i.EnvironmentID,
+			&i.KeyVersion,
+			&i.Note,
+			&i.Batch,
+			&i.ProposedBy,
+			&i.ProposedName,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listEnvVersions = `-- name: ListEnvVersions :many
@@ -250,6 +481,60 @@ func (q *Queries) ListEnvVersions(ctx context.Context, arg ListEnvVersionsParams
 			&i.KeyVersion,
 			&i.Ciphertext,
 			&i.CurrentVersion,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRotatableTokens = `-- name: ListRotatableTokens :many
+SELECT t.id, t.public_id, t.name, t.enc_public_key, t.key_signature, t.created_by, u.username, u.enc_public_key AS creator_enc_key, u.sign_public_key AS creator_sign_key
+FROM service_tokens t LEFT JOIN users u ON u.id = t.created_by
+WHERE t.org_id = $1 AND t.environment_id = $2 AND t.revoked_at IS NULL AND t.expires_at > now() ORDER BY t.id
+`
+
+type ListRotatableTokensParams struct {
+	OrgID         uuid.UUID
+	EnvironmentID uuid.UUID
+}
+
+type ListRotatableTokensRow struct {
+	ID             uuid.UUID
+	PublicID       string
+	Name           string
+	EncPublicKey   []byte
+	KeySignature   []byte
+	CreatedBy      *uuid.UUID
+	Username       *string
+	CreatorEncKey  []byte
+	CreatorSignKey []byte
+}
+
+// Los tokens vivos de un entorno, con la identidad de quien firmó su clave.
+func (q *Queries) ListRotatableTokens(ctx context.Context, arg ListRotatableTokensParams) ([]ListRotatableTokensRow, error) {
+	rows, err := q.db.Query(ctx, listRotatableTokens, arg.OrgID, arg.EnvironmentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRotatableTokensRow{}
+	for rows.Next() {
+		var i ListRotatableTokensRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.PublicID,
+			&i.Name,
+			&i.EncPublicKey,
+			&i.KeySignature,
+			&i.CreatedBy,
+			&i.Username,
+			&i.CreatorEncKey,
+			&i.CreatorSignKey,
 		); err != nil {
 			return nil, err
 		}
@@ -303,7 +588,7 @@ func (q *Queries) ListSecretVersions(ctx context.Context, arg ListSecretVersions
 const listSecrets = `-- name: ListSecrets :many
 SELECT s.id, s.current_version, s.created_at, s.updated_at, v.key_version, v.ciphertext, v.author_type, v.author_id, v.author_name
 FROM secrets s JOIN secret_versions v ON v.secret_id = s.id AND v.version = s.current_version
-WHERE s.org_id = $1 AND s.environment_id = $2 ORDER BY s.id
+WHERE s.org_id = $1 AND s.environment_id = $2 AND s.deleted_at IS NULL ORDER BY s.id
 `
 
 type ListSecretsParams struct {
@@ -353,8 +638,43 @@ func (q *Queries) ListSecrets(ctx context.Context, arg ListSecretsParams) ([]Lis
 	return items, nil
 }
 
+const listTokenLinks = `-- name: ListTokenLinks :many
+SELECT key_version, ephemeral_key, ciphertext FROM service_token_links WHERE org_id = $1 AND token_id = $2 ORDER BY key_version
+`
+
+type ListTokenLinksParams struct {
+	OrgID   uuid.UUID
+	TokenID uuid.UUID
+}
+
+type ListTokenLinksRow struct {
+	KeyVersion   int32
+	EphemeralKey []byte
+	Ciphertext   []byte
+}
+
+func (q *Queries) ListTokenLinks(ctx context.Context, arg ListTokenLinksParams) ([]ListTokenLinksRow, error) {
+	rows, err := q.db.Query(ctx, listTokenLinks, arg.OrgID, arg.TokenID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTokenLinksRow{}
+	for rows.Next() {
+		var i ListTokenLinksRow
+		if err := rows.Scan(&i.KeyVersion, &i.EphemeralKey, &i.Ciphertext); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTokens = `-- name: ListTokens :many
-SELECT t.id, t.public_id, t.environment_id, t.name, t.can_write, t.ip_allowlist, t.created_at, t.expires_at, t.last_used_at, u.username AS created_by_name
+SELECT t.id, t.public_id, t.environment_id, t.name, t.can_write, t.ip_allowlist, t.created_at, t.expires_at, t.last_used_at, (t.enc_public_key IS NOT NULL)::boolean AS survives_rotation, u.username AS created_by_name
 FROM service_tokens t LEFT JOIN users u ON u.id = t.created_by
 WHERE t.org_id = $1 AND t.project_id = $2 AND t.revoked_at IS NULL ORDER BY t.created_at DESC
 `
@@ -365,16 +685,17 @@ type ListTokensParams struct {
 }
 
 type ListTokensRow struct {
-	ID            uuid.UUID
-	PublicID      string
-	EnvironmentID uuid.UUID
-	Name          string
-	CanWrite      bool
-	IpAllowlist   []netip.Prefix
-	CreatedAt     time.Time
-	ExpiresAt     time.Time
-	LastUsedAt    *time.Time
-	CreatedByName *string
+	ID               uuid.UUID
+	PublicID         string
+	EnvironmentID    uuid.UUID
+	Name             string
+	CanWrite         bool
+	IpAllowlist      []netip.Prefix
+	CreatedAt        time.Time
+	ExpiresAt        time.Time
+	LastUsedAt       *time.Time
+	SurvivesRotation bool
+	CreatedByName    *string
 }
 
 func (q *Queries) ListTokens(ctx context.Context, arg ListTokensParams) ([]ListTokensRow, error) {
@@ -396,11 +717,151 @@ func (q *Queries) ListTokens(ctx context.Context, arg ListTokensParams) ([]ListT
 			&i.CreatedAt,
 			&i.ExpiresAt,
 			&i.LastUsedAt,
+			&i.SurvivesRotation,
 			&i.CreatedByName,
 		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTrash = `-- name: ListTrash :many
+SELECT s.id, s.current_version, s.deleted_at, s.deleted_by_name, v.ciphertext
+FROM secrets s JOIN secret_versions v ON v.secret_id = s.id AND v.version = s.current_version
+WHERE s.org_id = $1 AND s.environment_id = $2 AND s.deleted_at IS NOT NULL ORDER BY s.deleted_at DESC, s.id
+`
+
+type ListTrashParams struct {
+	OrgID         uuid.UUID
+	EnvironmentID uuid.UUID
+}
+
+type ListTrashRow struct {
+	ID             uuid.UUID
+	CurrentVersion int32
+	DeletedAt      *time.Time
+	DeletedByName  *string
+	Ciphertext     []byte
+}
+
+func (q *Queries) ListTrash(ctx context.Context, arg ListTrashParams) ([]ListTrashRow, error) {
+	rows, err := q.db.Query(ctx, listTrash, arg.OrgID, arg.EnvironmentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTrashRow{}
+	for rows.Next() {
+		var i ListTrashRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.CurrentVersion,
+			&i.DeletedAt,
+			&i.DeletedByName,
+			&i.Ciphertext,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockChange = `-- name: LockChange :one
+SELECT id, org_id, project_id, environment_id, key_version, note, batch, proposed_by, proposed_name, created_at FROM change_requests WHERE org_id = $1 AND environment_id = $2 AND id = $3 FOR UPDATE
+`
+
+type LockChangeParams struct {
+	OrgID         uuid.UUID
+	EnvironmentID uuid.UUID
+	ID            uuid.UUID
+}
+
+func (q *Queries) LockChange(ctx context.Context, arg LockChangeParams) (ChangeRequest, error) {
+	row := q.db.QueryRow(ctx, lockChange, arg.OrgID, arg.EnvironmentID, arg.ID)
+	var i ChangeRequest
+	err := row.Scan(
+		&i.ID,
+		&i.OrgID,
+		&i.ProjectID,
+		&i.EnvironmentID,
+		&i.KeyVersion,
+		&i.Note,
+		&i.Batch,
+		&i.ProposedBy,
+		&i.ProposedName,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const purgeExpired = `-- name: PurgeExpired :many
+DELETE FROM secrets WHERE org_id = $1 AND deleted_at < $2::timestamptz RETURNING id, project_id, environment_id
+`
+
+type PurgeExpiredParams struct {
+	OrgID  uuid.UUID
+	Before time.Time
+}
+
+type PurgeExpiredRow struct {
+	ID            uuid.UUID
+	ProjectID     uuid.UUID
+	EnvironmentID uuid.UUID
+}
+
+func (q *Queries) PurgeExpired(ctx context.Context, arg PurgeExpiredParams) ([]PurgeExpiredRow, error) {
+	rows, err := q.db.Query(ctx, purgeExpired, arg.OrgID, arg.Before)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []PurgeExpiredRow{}
+	for rows.Next() {
+		var i PurgeExpiredRow
+		if err := rows.Scan(&i.ID, &i.ProjectID, &i.EnvironmentID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const purgeSecrets = `-- name: PurgeSecrets :many
+DELETE FROM secrets WHERE org_id = $1 AND environment_id = $2 AND id = ANY($3::uuid[]) AND deleted_at IS NOT NULL RETURNING id
+`
+
+type PurgeSecretsParams struct {
+	OrgID         uuid.UUID
+	EnvironmentID uuid.UUID
+	Ids           []uuid.UUID
+}
+
+// Solo se vacía lo que ya está en la papelera.
+func (q *Queries) PurgeSecrets(ctx context.Context, arg PurgeSecretsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, purgeSecrets, arg.OrgID, arg.EnvironmentID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -438,33 +899,23 @@ func (q *Queries) ReencryptVersion(ctx context.Context, arg ReencryptVersionPara
 	return result.RowsAffected(), nil
 }
 
-const revokeEnvTokens = `-- name: RevokeEnvTokens :many
-UPDATE service_tokens SET revoked_at = now() WHERE org_id = $1 AND environment_id = $2 AND revoked_at IS NULL RETURNING name
+const restoreSecret = `-- name: RestoreSecret :execrows
+UPDATE secrets SET deleted_at = NULL, deleted_by_name = NULL, updated_at = now()
+WHERE org_id = $1 AND environment_id = $2 AND id = $3 AND deleted_at IS NOT NULL
 `
 
-type RevokeEnvTokensParams struct {
+type RestoreSecretParams struct {
 	OrgID         uuid.UUID
 	EnvironmentID uuid.UUID
+	ID            uuid.UUID
 }
 
-func (q *Queries) RevokeEnvTokens(ctx context.Context, arg RevokeEnvTokensParams) ([]string, error) {
-	rows, err := q.db.Query(ctx, revokeEnvTokens, arg.OrgID, arg.EnvironmentID)
+func (q *Queries) RestoreSecret(ctx context.Context, arg RestoreSecretParams) (int64, error) {
+	result, err := q.db.Exec(ctx, restoreSecret, arg.OrgID, arg.EnvironmentID, arg.ID)
 	if err != nil {
-		return nil, err
+		return 0, err
 	}
-	defer rows.Close()
-	items := []string{}
-	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
-			return nil, err
-		}
-		items = append(items, name)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
+	return result.RowsAffected(), nil
 }
 
 const revokeToken = `-- name: RevokeToken :execrows
@@ -483,6 +934,36 @@ func (q *Queries) RevokeToken(ctx context.Context, arg RevokeTokenParams) (int64
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const revokeTokens = `-- name: RevokeTokens :many
+UPDATE service_tokens SET revoked_at = now() WHERE org_id = $1 AND environment_id = $2 AND id = ANY($3::uuid[]) AND revoked_at IS NULL RETURNING name
+`
+
+type RevokeTokensParams struct {
+	OrgID         uuid.UUID
+	EnvironmentID uuid.UUID
+	Ids           []uuid.UUID
+}
+
+func (q *Queries) RevokeTokens(ctx context.Context, arg RevokeTokensParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, revokeTokens, arg.OrgID, arg.EnvironmentID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		items = append(items, name)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const revokeTokensOf = `-- name: RevokeTokensOf :many
@@ -536,4 +1017,60 @@ type TouchTokenParams struct {
 func (q *Queries) TouchToken(ctx context.Context, arg TouchTokenParams) error {
 	_, err := q.db.Exec(ctx, touchToken, arg.ID, arg.OrgID)
 	return err
+}
+
+const trashSecret = `-- name: TrashSecret :execrows
+UPDATE secrets SET deleted_at = now(), deleted_by_name = $1::text
+WHERE org_id = $2 AND environment_id = $3 AND id = $4 AND deleted_at IS NULL
+`
+
+type TrashSecretParams struct {
+	DeletedByName string
+	OrgID         uuid.UUID
+	EnvironmentID uuid.UUID
+	ID            uuid.UUID
+}
+
+func (q *Queries) TrashSecret(ctx context.Context, arg TrashSecretParams) (int64, error) {
+	result, err := q.db.Exec(ctx, trashSecret,
+		arg.DeletedByName,
+		arg.OrgID,
+		arg.EnvironmentID,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const updatePersonal = `-- name: UpdatePersonal :execrows
+UPDATE personal_values SET version = $1, ephemeral_key = $2, ciphertext = $3, signature = $4, updated_at = now()
+WHERE org_id = $5 AND environment_id = $6 AND user_id = $7 AND version = $1 - 1
+`
+
+type UpdatePersonalParams struct {
+	Version       int32
+	EphemeralKey  []byte
+	Ciphertext    []byte
+	Signature     []byte
+	OrgID         uuid.UUID
+	EnvironmentID uuid.UUID
+	UserID        uuid.UUID
+}
+
+func (q *Queries) UpdatePersonal(ctx context.Context, arg UpdatePersonalParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updatePersonal,
+		arg.Version,
+		arg.EphemeralKey,
+		arg.Ciphertext,
+		arg.Signature,
+		arg.OrgID,
+		arg.EnvironmentID,
+		arg.UserID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

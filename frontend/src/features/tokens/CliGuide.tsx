@@ -29,6 +29,12 @@ export function CliGuide() {
         <CodeBlock label="Ejecución" code={run(slug)} />
         <CodeBlock label="Consulta y cambios" code={`zek secrets list --env ${slug}\nzek secrets get DATABASE_URL --env ${slug}\nzek secrets set DATABASE_URL --env ${slug}`} />
       </Section>
+      <Section title="Valores solo para ti" description="Sustituyen a los del equipo cuando ejecutas algo con tu cuenta. Nadie más puede verlos.">
+        <CodeBlock label="Valor personal" code={`zek secrets set DATABASE_URL --personal --env ${slug}`} />
+      </Section>
+      <Section title="Que ningún secreto acabe en git" description="Busca los valores de este proyecto en lo que vas a confirmar. El código no sale de tu equipo.">
+        <CodeBlock label="Revisión de secretos" code={'zek scan                 # lo preparado con git add\nzek scan --install-hook  # en cada commit'} />
+      </Section>
       <Section title="CI/CD y servidores" description="Usan un Service Token en lugar de tu contraseña.">
         <Tabs value={chosen} onChange={(_, v: string) => setChosen(v)} variant="scrollable" allowScrollButtonsMobile aria-label="Plataforma">
           {templates.map((x) => <Tab key={x.id} value={x.id} label={x.name} />)}
