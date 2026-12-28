@@ -65,6 +65,8 @@ En CI/CD se usa un Service Token en lugar de tu cuenta: [plantillas para GitHub 
 
 ## Documentación
 
+La guía de uso está en [getzek.vercel.app/docs](https://getzek.vercel.app/docs/) y se escribe en [`landing/docs`](landing/docs). Estos documentos son los técnicos:
+
 | Documento | Para qué |
 | --- | --- |
 | [Operación](docs/operacion.md) | Certificados, copias, actualizaciones, auditoría y problemas habituales |
@@ -97,7 +99,7 @@ cli/        zek, la herramienta de terminal
 frontend/   aplicación web en React
 deploy/     Dockerfile, Compose, Caddy y pruebas del despliegue
 docs/       especificaciones, decisiones y vectores criptográficos
-landing/    página de presentación e instalador de la CLI
+landing/    página de presentación, guía de uso e instalador de la CLI
 ```
 
 Si encuentras un fallo de seguridad, no abras una incidencia pública: sigue [SECURITY.md](SECURITY.md).

@@ -10,7 +10,7 @@
 #   ZEK_DOWNLOAD_URL  otro sitio del que descargar (un espejo, una versión fija)
 #
 # La suma detecta una descarga dañada, no a quien controle el sitio de descarga.
-# Para comprobar también la firma: docs/verificar.md, en el repositorio.
+# Para comprobar también la firma: __SITE__/docs/verificar/
 set -eu
 
 fail() { echo "zek: $*" >&2; exit 1; }
