@@ -1,4 +1,4 @@
-import { type Bytes, concat, random, utf8 } from './bytes';
+import { type Bytes, concat, fromBase64Url, random, utf8 } from './bytes';
 
 export class IntegrityError extends Error {
   constructor(message = 'Fallo de integridad: los datos no son auténticos o la clave no corresponde.') {
@@ -57,6 +57,15 @@ export async function importX25519(raw: Bytes, extractable = false): Promise<Cry
     der.fill(0);
   }
 }
+
+/** Clave pública que corresponde a una privada, calculada aquí. */
+export async function publicFrom(key: CryptoKey): Promise<Bytes> {
+  const jwk = await crypto.subtle.exportKey('jwk', key);
+  if (!jwk.x) throw new IntegrityError();
+  return fromBase64Url(jwk.x);
+}
+
+export const x25519Public = async (raw: Bytes): Promise<Bytes> => publicFrom(await importX25519(raw, true));
 
 export async function importEd25519(raw: Bytes, extractable = false): Promise<CryptoKey> {
   const der = pkcs8(0x70, raw);

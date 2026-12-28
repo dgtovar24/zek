@@ -1,5 +1,5 @@
-import { type Bytes, concat, context, fromBase64Url, random, utf8, uuidBytes } from './bytes';
-import { deriveKey, importEd25519, importX25519, IntegrityError, open, seal, sha256, sign, verify } from './primitives';
+import { type Bytes, concat, context, random, utf8, uuidBytes } from './bytes';
+import { deriveKey, importEd25519, importX25519, IntegrityError, open, publicFrom, seal, sha256, sign, verify } from './primitives';
 
 export interface PublicKeys {
   enc: Bytes;
@@ -14,12 +14,6 @@ export interface Identity {
 }
 
 export const newPrivateKeys = (): Bytes => random(64);
-
-async function publicFrom(key: CryptoKey): Promise<Bytes> {
-  const jwk = await crypto.subtle.exportKey('jwk', key);
-  if (!jwk.x) throw new IntegrityError();
-  return fromBase64Url(jwk.x);
-}
 
 /**
  * Importa X25519 (32) || semilla Ed25519 (32). Las públicas se calculan a

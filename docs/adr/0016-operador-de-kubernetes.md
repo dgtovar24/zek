@@ -1,4 +1,4 @@
-# 0011. El operador de Kubernetes descifra en el clúster y es un módulo aparte
+# 0016. El operador de Kubernetes descifra en el clúster y es un módulo aparte
 
 **Decisión.** `cli/operator` es un tercer módulo de Go que usa la criptografía y la bóveda de la CLI con un `replace` al directorio de al lado. Se autentica con un Service Token, descifra en su memoria y escribe un `Secret` normal. La dirección del servidor va en el mismo `Secret` que el token, no en el `ZekSecret`.
 

@@ -40,6 +40,7 @@ import (
 
 	api "github.com/dgtovar24/zek/cli/internal/client"
 	"github.com/dgtovar24/zek/cli/internal/crypto"
+	"github.com/dgtovar24/zek/cli/internal/refs"
 	"github.com/dgtovar24/zek/cli/internal/vault"
 	"github.com/dgtovar24/zek/cli/operator/api/v1alpha1"
 )
@@ -217,7 +218,7 @@ func (r *Reconciler) sync(ctx context.Context, zs *v1alpha1.ZekSecret) error {
 		if err := r.checkRollback(zs, origin, env.Secrets); err != nil {
 			return err
 		}
-		data, err := selectKeys(zs, env.Secrets)
+		data, err := selectKeys(zs, env.Raw())
 		if err != nil {
 			return err
 		}
@@ -277,17 +278,18 @@ func (r *Reconciler) explain(ctx context.Context, err error) error {
 }
 
 // selectKeys elige y nombra lo que se copia.
-func selectKeys(zs *v1alpha1.ZekSecret, secrets []vault.Secret) (map[string][]byte, error) {
-	all := map[string]string{}
-	for _, s := range secrets { // ordenados: si hay repetidos, gana el último
-		all[s.Key] = s.Value
-	}
-	data := map[string][]byte{}
+func selectKeys(zs *v1alpha1.ZekSecret, all map[string]string) (map[string][]byte, error) {
+	data, values := map[string][]byte{}, refs.New(all)
+	badRef := failf("BadReference", "Un secreto usa ${{OTRO}} y ese otro no existe, o se usan entre sí. Abre el entorno en la web para ver cuál es.")
 	if len(zs.Spec.Keys) == 0 {
 		bad := 0
-		for k, v := range all {
+		for k := range all {
 			if len(validation.IsConfigMapKey(k)) > 0 {
 				bad++
+			}
+			v, err := values.Get(k)
+			if err != nil {
+				return nil, badRef // el error original lleva nombres de secretos
 			}
 			data[k] = []byte(v)
 		}
@@ -297,7 +299,7 @@ func selectKeys(zs *v1alpha1.ZekSecret, secrets []vault.Secret) (map[string][]by
 	}
 	for _, k := range zs.Spec.Keys {
 		name := cmp.Or(k.As, k.Name)
-		v, ok := all[k.Name]
+		_, ok := all[k.Name]
 		_, repeated := data[name]
 		switch {
 		case !ok:
@@ -306,6 +308,10 @@ func selectKeys(zs *v1alpha1.ZekSecret, secrets []vault.Secret) (map[string][]by
 			return nil, failf("InvalidKeys", "spec.keys repite el nombre «%s».", name)
 		case len(validation.IsConfigMapKey(name)) > 0:
 			return nil, failf("InvalidKeys", "Kubernetes no admite el nombre «%s» de spec.keys. Usa «as» para darle otro.", name)
+		}
+		v, err := values.Get(k.Name)
+		if err != nil {
+			return nil, badRef
 		}
 		data[name] = []byte(v)
 	}

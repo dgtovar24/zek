@@ -1,5 +1,6 @@
 import AddRounded from '@mui/icons-material/AddRounded';
 import CloseRounded from '@mui/icons-material/CloseRounded';
+import CompareArrowsRounded from '@mui/icons-material/CompareArrowsRounded';
 import DeleteRounded from '@mui/icons-material/DeleteRounded';
 import DriveFileMoveRounded from '@mui/icons-material/DriveFileMoveRounded';
 import FileDownloadRounded from '@mui/icons-material/FileDownloadRounded';
@@ -9,6 +10,8 @@ import HourglassTopRounded from '@mui/icons-material/HourglassTopRounded';
 import KeyRounded from '@mui/icons-material/KeyRounded';
 import LayersRounded from '@mui/icons-material/LayersRounded';
 import LockRounded from '@mui/icons-material/LockRounded';
+import PersonRounded from '@mui/icons-material/PersonRounded';
+import RateReviewRounded from '@mui/icons-material/RateReviewRounded';
 import SearchOffRounded from '@mui/icons-material/SearchOffRounded';
 import SellRounded from '@mui/icons-material/SellRounded';
 import TerminalRounded from '@mui/icons-material/TerminalRounded';
@@ -16,12 +19,15 @@ import TuneRounded from '@mui/icons-material/TuneRounded';
 import VisibilityOffRounded from '@mui/icons-material/VisibilityOffRounded';
 import VisibilityRounded from '@mui/icons-material/VisibilityRounded';
 import { Alert, Box, Button, Chip, Paper, Stack, Tab, Tabs, Typography } from '@mui/material';
-import { useState } from 'react';
-import { Link, useLocation, useSearchParams } from 'react-router';
-import { useEnvironment, useOrgId, useProject } from '../../api/hooks';
+import { useMemo, useState } from 'react';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
+import { messageOf } from '../../api/client';
+import { useEnvironment, useOrgId, usePersonal, useProject } from '../../api/hooks';
 import type { Environment } from '../../api/types';
 import type { OpenEnvironment, Secret } from '../../api/vault';
 import { plural } from '../../shared/lib/format';
+import { resolver } from '../../shared/lib/refs';
+import { ActionsMenu } from '../../shared/ui/ActionsMenu';
 import { IconAction, Loaded, PageHeader, StateView } from '../../shared/ui/basics';
 import { envIcon } from '../../shared/ui/env';
 import { matches, SearchField } from '../../shared/ui/SearchField';
@@ -30,9 +36,11 @@ import { CopySecretsDialog, DeleteSecretsDialog, ExportDialog, TagSecretsDialog 
 import { CliDialog } from './CliDialog';
 import { ImportDialog } from './ImportDialog';
 import { tagsOf } from './logic';
+import { PersonalDialog } from './PersonalDialogs';
 import { SecretDialog } from './SecretDialog';
 import { SecretDrawer } from './SecretDrawer';
 import { SecretTable } from './SecretTable';
+import { TrashDialog } from './TrashDialog';
 
 export default function SecretsPage() {
   const project = useProjectContext();
@@ -103,7 +111,7 @@ function EnvSecrets({ env, openId }: { env: Environment; openId: string | undefi
   return <Loaded query={query} rows={6}>{(vault) => <Manager env={env} vault={vault} openId={openId} />}</Loaded>;
 }
 
-type Dialog = { kind: 'create' | 'import' | 'export' | 'cli' | 'bulk-copy' | 'bulk-tag' | 'bulk-delete' } | { kind: 'edit' | 'delete'; secret: Secret } | null;
+type Dialog = { kind: 'create' | 'import' | 'export' | 'cli' | 'personal' | 'trash' | 'bulk-copy' | 'bulk-tag' | 'bulk-delete' } | { kind: 'edit' | 'delete'; secret: Secret } | null;
 
 function Manager({ env, vault, openId }: { env: Environment; vault: OpenEnvironment; openId: string | undefined }) {
   const { secrets, damaged } = vault;
@@ -116,6 +124,11 @@ function Manager({ env, vault, openId }: { env: Environment; vault: OpenEnvironm
   const close = () => setDialog(null);
   const clear = () => setSelected(new Set());
 
+  const navigate = useNavigate();
+  const project = useProjectContext();
+  const personal = usePersonal(vault.ref.org, project.id, env.id);
+  const mine = personal.data?.values ?? {};
+  const resolve = useMemo(() => resolver(secrets), [secrets]);
   const tags = tagsOf(secrets);
   const active = tag !== null && tags.includes(tag) ? tag : null;
   const shown = secrets.filter((s) => (active === null || s.tags.includes(active)) && matches(search, s.key, ...s.tags));
@@ -140,12 +153,26 @@ function Manager({ env, vault, openId }: { env: Environment; vault: OpenEnvironm
             <Button startIcon={<TerminalRounded />} onClick={() => setDialog({ kind: 'cli' })}>Conectar CLI</Button>
             {secrets.length > 0 && <Button variant="outlined" startIcon={<FileDownloadRounded />} onClick={() => setDialog({ kind: 'export' })}>Exportar .env</Button>}
             {env.can_write && secrets.length > 0 && <>{bring}{add}</>}
+            <ActionsMenu
+              label="Más opciones"
+              actions={[
+                { label: 'Mis valores personales', icon: PersonRounded, onClick: () => setDialog({ kind: 'personal' }) },
+                project.environments.filter((e) => e.has_key).length > 1 && { label: 'Comparar con otro entorno', icon: CompareArrowsRounded, onClick: () => void navigate(`/projects/${project.id}/compare?a=${env.slug}`) },
+                { label: 'Papelera', icon: DeleteRounded, onClick: () => setDialog({ kind: 'trash' }) },
+              ]}
+            />
           </>
         }
       />
       {damaged.length > 0 && (
         <Alert severity="error" icon={<GppBadRounded />} sx={{ mb: 3 }}>
           {plural(damaged.length, 'secreto')} de este entorno no {damaged.length === 1 ? 'supera' : 'superan'} la comprobación de integridad y no se {damaged.length === 1 ? 'muestra' : 'muestran'}. Puede que alguien haya manipulado la base de datos: avisa a quien administra el servidor.
+        </Alert>
+      )}
+      {personal.error && <Alert severity="error" sx={{ mb: 3 }}>No se pueden abrir tus valores personales. {messageOf(personal.error)}</Alert>}
+      {env.changes > 0 && (
+        <Alert severity="info" icon={<RateReviewRounded />} sx={{ mb: 3 }} action={<Button color="inherit" component={Link} to={`/projects/${project.id}/changes`}>Revisar</Button>}>
+          {env.changes === 1 ? 'Hay una propuesta de cambio esperando' : `Hay ${env.changes} propuestas de cambio esperando`} la aprobación de otra persona.
         </Alert>
       )}
       {env.rotation_required && (
@@ -179,7 +206,7 @@ function Manager({ env, vault, openId }: { env: Environment; vault: OpenEnvironm
             <StateView icon={SearchOffRounded} title="Ningún secreto coincide" action={<Button onClick={() => { setSearch(''); setTag(null); }}>Quitar filtros</Button>} />
           ) : (
             <SecretTable
-              secrets={shown} canWrite={env.can_write} revealed={revealed} selected={selected}
+              secrets={shown} resolve={resolve} personal={mine} canWrite={env.can_write} revealed={revealed} selected={selected}
               onReveal={(id) => setRevealed(toggle(revealed, id))} onSelect={(id) => setSelected(toggle(selected, id))}
               onSelectAll={(on) => setSelected(on ? new Set(shown.map((s) => s.id)) : new Set())}
               onOpen={(s) => setDetail(s.id)} onEdit={(secret) => setDialog({ kind: 'edit', secret })} onDelete={(secret) => setDialog({ kind: 'delete', secret })}
@@ -209,13 +236,15 @@ function Manager({ env, vault, openId }: { env: Environment; vault: OpenEnvironm
         </Paper>
       )}
 
-      {open && <SecretDrawer env={env} vault={vault} secret={open} onEdit={() => setDialog({ kind: 'edit', secret: open })} onClose={() => setDetail(undefined)} />}
+      {open && <SecretDrawer env={env} vault={vault} secret={open} resolve={resolve} personal={mine[open.key]} onEdit={() => setDialog({ kind: 'edit', secret: open })} onClose={() => setDetail(undefined)} />}
       {dialog?.kind === 'create' && <SecretDialog env={env} tags={tags} onClose={close} />}
       {dialog?.kind === 'edit' && <SecretDialog env={env} secret={dialog.secret} tags={tags} onClose={close} />}
       {dialog?.kind === 'delete' && <DeleteSecretsDialog env={env} secrets={[dialog.secret]} onClose={close} />}
       {dialog?.kind === 'import' && <ImportDialog env={env} secrets={secrets} onClose={close} />}
       {dialog?.kind === 'export' && <ExportDialog env={env} secrets={secrets} onClose={close} />}
       {dialog?.kind === 'cli' && <CliDialog env={env} onClose={close} />}
+      {dialog?.kind === 'personal' && <PersonalDialog env={env} onClose={close} />}
+      {dialog?.kind === 'trash' && <TrashDialog env={env} vault={vault} onClose={close} />}
       {dialog?.kind === 'bulk-copy' && <CopySecretsDialog env={env} secrets={chosen} onClose={close} onDone={clear} />}
       {dialog?.kind === 'bulk-tag' && <TagSecretsDialog env={env} secrets={chosen} tags={tags} onClose={close} onDone={clear} />}
       {dialog?.kind === 'bulk-delete' && <DeleteSecretsDialog env={env} secrets={chosen} onClose={close} onDone={clear} />}

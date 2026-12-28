@@ -82,6 +82,8 @@ spec:
 - **Un fallo no toca lo que funciona.** Si el token caduca o Zek no responde, el `Secret` se queda como estaba y el `ZekSecret` pasa a `Listo: False`. Vigila esa condición: los Service Tokens duran un año como máximo.
 - **Nunca pisa un `Secret` ajeno.** Si ya existe uno con ese nombre, avisa y no hace nada.
 - **Deshace los cambios a mano** en el `Secret` que mantiene. La verdad está en Zek.
+- **Resuelve las referencias.** Si un secreto contiene `${{OTRO}}`, el `Secret` recibe el valor final, también si `OTRO` no está en `spec.keys`.
+- **Rotar la clave del entorno no lo detiene.** El mismo Service Token abre la clave nueva, y si los valores no cambian no se reinicia nada.
 - **Borrar el `ZekSecret` borra su `Secret`.** Desinstalar el recurso (CRD) borra todos: si solo quieres parar el operador, reduce su `Deployment` a cero réplicas.
 - **Preguntar no ensucia la auditoría.** Zek anota una lectura cuando entrega los datos: al arrancar el operador y cuando algo cambia, no en cada consulta.
 - **Límite de peticiones.** Zek admite 300 por minuto desde una misma IP. Con más de unos 250 `ZekSecret` en un clúster, sube `refreshInterval`.
@@ -93,10 +95,11 @@ spec:
 | Motivo | Qué pasa |
 | --- | --- |
 | `CredentialsNotFound`, `InvalidCredentials` | Falta el `Secret` con `server` y `token`, o no está bien escrito |
-| `TokenRejected` | El token caducó, se revocó o se anuló al rotar la clave. Crea otro y cámbialo en su `Secret` |
+| `TokenRejected` | El token caducó o se revocó, por ejemplo al sacar del entorno a quien lo creó. Crea otro y cámbialo en su `Secret` |
 | `IntegrityError` | El token está mal copiado o alguien ha manipulado el servidor |
 | `Rollback` | Zek ha devuelto una versión más antigua que la ya vista. Si alguien restauró una copia de seguridad, confírmalo con esa persona y reinicia el operador |
 | `TargetExists` | Ya hay un `Secret` con ese nombre que no es de este `ZekSecret` |
+| `BadReference` | Algún secreto usa `${{OTRO}}` y ese otro no existe, o se usan entre sí. Ábrelo en la web para ver cuál |
 | `KeyNotFound`, `InvalidKeys`, `InvalidTarget`, `TooLarge` | Revisa `spec.keys`: un `Secret` admite 1 MiB y nombres con letras, números, `-`, `_` y `.` |
 | `RestartFailed` | El `Secret` está al día, pero no se pudo reiniciar una carga |
 | `ZekError`, `SyncFailed`, `KubernetesError` | El mensaje o el registro del operador dan el detalle |
@@ -130,7 +133,7 @@ y dile al operador cuáles son, en los argumentos de su `Deployment`: `--namespa
 
 ## Desarrollo
 
-El código está en `cli/operator` y los manifiestos, en `deploy/kubernetes`. Usa la misma bóveda que la CLI ([por qué](adr/0011-operador-de-kubernetes.md)).
+El código está en `cli/operator` y los manifiestos, en `deploy/kubernetes`. Usa la misma bóveda que la CLI ([por qué](adr/0016-operador-de-kubernetes.md)).
 
 ```sh
 make test-operator   # contra el servidor de API de Kubernetes, sin clúster

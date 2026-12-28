@@ -31,8 +31,8 @@ func TestCluster(t *testing.T) {
 		t.Skip("necesita un clúster: make e2e-operator")
 	}
 	z := newAdmin(t)
-	secret := uuid.Must(uuid.NewV7())
-	z.save("create", secret, 1, "postgres://uno")
+	z.save("HOST", "db.interna")
+	z.save("DATABASE_URL", "postgres://${{HOST}}/uno")
 	id, token := z.serviceToken()
 
 	apply(t, `
@@ -75,15 +75,26 @@ spec:
 			return err == nil && strings.TrimSpace(out) == want
 		}
 	}
-	eventually(t, "el pod recibe el secreto", inPod("postgres://uno"))
+	eventually(t, "el pod recibe el secreto", inPod("postgres://db.interna/uno"))
 
-	z.save("update", secret, 2, "postgres://dos")
-	eventually(t, "el pod se reinicia con el valor nuevo", inPod("postgres://dos"))
+	z.save("DATABASE_URL", "postgres://${{HOST}}/dos")
+	eventually(t, "el pod se reinicia con el valor nuevo", inPod("postgres://db.interna/dos"))
 
 	time.Sleep(25 * time.Second) // al menos dos consultas más, sin cambios
 	if n := z.reads(); n != 2 {
 		t.Errorf("la auditoría tiene %d lecturas del operador; se esperaban 2", n)
 	}
+
+	pod := func() string { return must(kubectl("", "get", "pods", "-l", "app=web", "-o", "name")) }
+	before := pod()
+	z.rotate()
+	eventually(t, "el mismo token abre la clave nueva", func() bool { return z.reads() == 3 })
+	time.Sleep(3 * time.Second)
+	if after := pod(); after != before {
+		t.Errorf("rotar la clave sin cambiar valores no debe reiniciar nada: %s, %s", before, after)
+	}
+	z.save("DATABASE_URL", "postgres://${{HOST}}/tres")
+	eventually(t, "llega un cambio hecho después de rotar", inPod("postgres://db.interna/tres"))
 
 	z.ok("DELETE", z.project+"/tokens/"+id, nil)
 	reason := func(want string) func() bool {
@@ -93,7 +104,7 @@ spec:
 		}
 	}
 	eventually(t, "avisa de que el token no vale", reason("TokenRejected"))
-	if !inPod("postgres://dos")() {
+	if !inPod("postgres://db.interna/tres")() {
 		t.Error("revocar el token no debe afectar a lo que ya funciona")
 	}
 	if out, _ := kubectl("", "get", "events"); !strings.Contains(out, "TokenRejected") {
@@ -150,6 +161,17 @@ type admin struct {
 	project string
 	ref     crypto.EnvRef
 	key     []byte
+	id      *crypto.Identity
+	user    uuid.UUID
+	token   *crypto.Token
+	tokenID string
+	saved   []savedSecret // todo lo guardado, para volver a cifrarlo al rotar
+}
+
+type savedSecret struct {
+	id     uuid.UUID
+	number uint32
+	secret crypto.Secret
 }
 
 func newAdmin(t *testing.T) *admin {
@@ -171,6 +193,7 @@ func newAdmin(t *testing.T) *admin {
 	me := z.ok("GET", "/me", nil)
 	user := uuid.MustParse(me["id"].(string))
 	z.org = "/orgs/" + me["orgs"].([]any)[0].(map[string]any)["id"].(string)
+	z.id, z.user = id, user
 	z.ref = crypto.EnvRef{Org: uuid.MustParse(strings.TrimPrefix(z.org, "/orgs/")), Project: uuid.Must(uuid.NewV7()), Env: uuid.Must(uuid.NewV7()), KeyVersion: 1}
 	z.project = z.org + "/projects/" + z.ref.Project.String()
 	e, sig, err := id.WrapEnvKey(z.key, z.ref, user, pub.Enc)
@@ -205,13 +228,21 @@ func (z *admin) ok(method, path string, in any) map[string]any {
 	return out
 }
 
-func (z *admin) save(op string, id uuid.UUID, version uint32, value string) {
+// save crea el secreto o, si ya existe, guarda una versión más.
+func (z *admin) save(name, value string) {
 	z.t.Helper()
-	change := map[string]any{"id": id, "ciphertext": must(z.ref.SealSecret(z.key, id, version, crypto.Secret{Key: "DATABASE_URL", Value: value, Tags: []string{}}))}
-	if op == "update" {
-		change["version"] = version
+	v, op := savedSecret{uuid.Must(uuid.NewV7()), 1, crypto.Secret{Key: name, Value: value, Tags: []string{}}}, "create"
+	for _, old := range z.saved {
+		if old.secret.Key == name {
+			v.id, v.number, op = old.id, old.number+1, "update"
+		}
 	}
-	z.ok("POST", fmt.Sprintf("%s/environments/%s/secrets", z.project, z.ref.Env), map[string]any{"key_version": 1, op: []any{change}})
+	change := map[string]any{"id": v.id, "ciphertext": must(z.ref.SealSecret(z.key, v.id, v.number, v.secret))}
+	if op == "update" {
+		change["version"] = v.number
+	}
+	z.ok("POST", fmt.Sprintf("%s/environments/%s/secrets", z.project, z.ref.Env), map[string]any{"key_version": z.ref.KeyVersion, op: []any{change}})
+	z.saved = append(z.saved, v)
 }
 
 func (z *admin) serviceToken() (id, token string) {
@@ -220,8 +251,32 @@ func (z *admin) serviceToken() (id, token string) {
 	t := &crypto.Token{PublicID: strings.ReplaceAll(uuid.NewString(), "-", ""), AuthSecret: enc(crypto.Random(32)), WrapKey: crypto.Random(32)}
 	hash := sha256.Sum256([]byte(t.AuthSecret))
 	out := z.ok("POST", z.project+"/tokens", map[string]any{"public_id": t.PublicID, "environment_id": z.ref.Env, "name": "clúster", "auth_hash": hash[:],
-		"wrapped_key": t.SealEnvKey(z.key, z.ref), "key_version": 1, "expires_in_days": 1})
-	return out["id"].(string), t.Bearer() + "." + enc(t.WrapKey)
+		"wrapped_key": t.SealEnvKey(z.key, z.ref), "key_version": z.ref.KeyVersion, "expires_in_days": 1,
+		"enc_public_key": t.PublicKey(), "key_signature": z.id.Sign(z.ref.TokenKeyMessage(t.PublicKey(), t.PublicID))})
+	z.token, z.tokenID = t, out["id"].(string)
+	return z.tokenID, t.Bearer() + "." + enc(t.WrapKey)
+}
+
+// rotate cambia la clave del entorno y enlaza el Service Token con la nueva.
+func (z *admin) rotate() {
+	z.t.Helper()
+	old := z.key
+	z.key = crypto.Random(32)
+	z.ref.KeyVersion++
+	wrap, sig, err := z.id.WrapEnvKey(z.key, z.ref, z.user, z.id.Public().Enc)
+	if err != nil {
+		z.t.Fatal(err)
+	}
+	link := must(crypto.SealTokenLink(z.token.PublicKey(), old, z.key, z.ref, z.token.PublicID))
+	secrets := []any{}
+	for _, v := range z.saved {
+		secrets = append(secrets, map[string]any{"id": v.id, "version": v.number, "ciphertext": must(z.ref.SealSecret(z.key, v.id, v.number, v.secret))})
+	}
+	z.ok("POST", fmt.Sprintf("%s/environments/%s/rotation", z.project, z.ref.Env), map[string]any{
+		"environment_id": z.ref.Env, "key_version": z.ref.KeyVersion, "secrets": secrets,
+		"wraps":  []any{map[string]any{"environment_id": z.ref.Env, "user_id": z.user, "ephemeral_key": wrap.EphemeralKey, "ciphertext": wrap.Ciphertext, "signature": sig}},
+		"tokens": []any{map[string]any{"id": z.tokenID, "ephemeral_key": link.EphemeralKey, "ciphertext": link.Ciphertext}},
+	})
 }
 
 // reads cuenta las lecturas que la auditoría atribuye al operador.

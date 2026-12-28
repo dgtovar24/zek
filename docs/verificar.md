@@ -26,7 +26,7 @@ cosign verify ghcr.io/dgtovar24/zek:1.0.0 \
 
 Para usarla en lugar de construirla, añade `ZEK_IMAGE=ghcr.io/dgtovar24/zek:1.0.0@sha256:…` a `deploy/.env`, con el resumen que muestra `cosign`, y arranca con `docker compose up -d --no-build`. Fijar el resumen impide que alguien cambie la imagen bajo la misma etiqueta.
 
-El operador de Kubernetes se comprueba igual, con `ghcr.io/dgtovar24/zek-operator:1.0.0`. El archivo `zek_kubernetes.yaml` de cada versión está en `SHA256SUMS` y fija esa imagen por su resumen.
+El operador de Kubernetes se comprueba igual, con `ghcr.io/dgtovar24/zek-operator:1.1.0`. El archivo `zek_kubernetes.yaml` de cada versión está en `SHA256SUMS` y fija esa imagen por su resumen.
 
 ## Componentes
 

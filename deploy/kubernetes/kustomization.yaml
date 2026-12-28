@@ -7,4 +7,4 @@ resources:
   # - restart.yaml # necesario para spec.restart
 images:
   - name: ghcr.io/dgtovar24/zek-operator
-    newTag: 1.0.0
+    newTag: 1.1.0

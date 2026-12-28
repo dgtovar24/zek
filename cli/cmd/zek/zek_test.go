@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -15,12 +16,8 @@ import (
 	"github.com/dgtovar24/zek/cli/internal/vault"
 )
 
-func secret(k, v string) vault.Secret {
-	return vault.Secret{Secret: crypto.Secret{Key: k, Value: v}}
-}
-
 func TestEnviron(t *testing.T) {
-	out, err := environ([]string{"PATH=/bin", "A=viejo", "AB=x"}, []vault.Secret{secret("A", "1"), secret("A", "2"), secret("B", "x=y\nz")})
+	out, err := environ([]string{"PATH=/bin", "A=viejo", "AB=x"}, map[string]string{"A": "2", "B": "x=y\nz"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,10 +25,32 @@ func TestEnviron(t *testing.T) {
 	if want := []string{"A=2", "AB=x", "B=x=y\nz", "PATH=/bin"}; !slices.Equal(out, want) {
 		t.Fatalf("%q", out)
 	}
-	for _, s := range []vault.Secret{secret("A=B", "1"), secret("", "1"), secret("A", "x\x00y")} {
-		if _, err := environ(nil, []vault.Secret{s}); err == nil {
-			t.Errorf("debe rechazar %q=%q", s.Key, s.Value)
+	for k, v := range map[string]string{"A=B": "1", "": "1", "A": "x\x00y"} {
+		if _, err := environ(nil, map[string]string{k: v}); err == nil {
+			t.Errorf("debe rechazar %q=%q", k, v)
 		}
+	}
+}
+
+func TestRenewal(t *testing.T) {
+	now := time.Date(2027, 1, 10, 23, 30, 0, 0, time.FixedZone("", 3600))
+	var all []vault.Secret
+	for at, want := range map[string]string{"": "", "2027-01-09": "2027-01-09 (vencido)", "2027-01-10": "2027-01-10 (pronto)", "2027-01-24": "2027-01-24 (pronto)", "2027-01-25": "2027-01-25", "x": ""} {
+		s := vault.Secret{Secret: crypto.Secret{Key: "A", RenewAt: at}}
+		all = append(all, s)
+		if got := renewText(s, now); got != want {
+			t.Errorf("%s: %q", at, got)
+		}
+	}
+	if n := due(all, now); n != 3 {
+		t.Error(n)
+	}
+}
+
+func TestCompare(t *testing.T) {
+	d := compare(map[string]string{"A": "1", "B": "2", "C": "3"}, map[string]string{"B": "2", "C": "x", "D": "4"})
+	if !slices.Equal(d.onlyA, []string{"A"}) || !slices.Equal(d.onlyB, []string{"D"}) || !slices.Equal(d.changed, []string{"C"}) || d.same != 1 {
+		t.Fatalf("%+v", d)
 	}
 }
 

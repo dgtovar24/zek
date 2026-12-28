@@ -90,6 +90,9 @@ type zek struct {
 	key   []byte
 	token *crypto.Token
 
+	wrapped []byte
+	links   []api.KeyLink
+
 	mu      sync.Mutex
 	secrets map[string]api.Secret
 	status  int // si no es 0, responde ese error
@@ -101,6 +104,7 @@ func newZek(t *testing.T) *zek {
 	z := &zek{t: t, key: crypto.Random(32), secrets: map[string]api.Secret{},
 		ref:   crypto.EnvRef{Org: uuid.New(), Project: uuid.New(), Env: uuid.New(), KeyVersion: 1},
 		token: &crypto.Token{PublicID: strings.ReplaceAll(uuid.NewString(), "-", ""), AuthSecret: base64.RawURLEncoding.EncodeToString(crypto.Random(32)), WrapKey: crypto.Random(32)}}
+	z.wrapped = z.token.SealEnvKey(z.key, z.ref)
 	z.srv = httptest.NewTLSServer(z)
 	t.Cleanup(z.srv.Close)
 	return z
@@ -119,11 +123,11 @@ func (z *zek) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = fmt.Fprintf(w, `{"error":%q,"message":"mensaje del servidor"}`, code)
 		return
 	}
-	out := api.TokenEnvironment{OrgID: z.ref.Org, ProjectID: z.ref.Project, ProjectName: "tienda", EnvironmentID: z.ref.Env, Slug: "prod", KeyVersion: z.ref.KeyVersion, WrappedKey: z.token.SealEnvKey(z.key, z.ref)}
+	out := api.TokenEnvironment{OrgID: z.ref.Org, ProjectID: z.ref.Project, ProjectName: "tienda", EnvironmentID: z.ref.Env, Slug: "prod", KeyVersion: z.ref.KeyVersion, WrappedKey: z.wrapped, WrapVersion: 1, KeyLinks: z.links}
 	for _, s := range z.secrets {
 		out.Secrets = append(out.Secrets, s)
 	}
-	raw, _ := json.Marshal([]any{z.secrets, z.ref, z.token.WrapKey}) // en orden, y sin el nonce de WrappedKey
+	raw, _ := json.Marshal([]any{z.secrets, z.ref, z.wrapped, z.links}) // en orden
 	etag := fmt.Sprintf(`"%x"`, crypto.Derive(raw, nil, "etag"))
 	if r.Header.Get("If-None-Match") == etag {
 		w.WriteHeader(http.StatusNotModified)
@@ -305,7 +309,13 @@ func TestRotation(t *testing.T) {
 	s.reason("Synced")
 	change := s.get().Status.LastChange
 	z.edit(func() {
+		old := z.key
 		z.key, z.ref.KeyVersion = crypto.Random(32), 2
+		link, err := crypto.SealTokenLink(z.token.PublicKey(), old, z.key, z.ref, z.token.PublicID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		z.links = []api.KeyLink{{KeyVersion: 2, EphemeralKey: link.EphemeralKey, Ciphertext: link.Ciphertext}}
 		x := z.secrets["A"]
 		x.Ciphertext, _ = z.ref.SealSecret(z.key, x.ID, x.Version, crypto.Secret{Key: "A", Value: "uno"})
 		z.secrets["A"] = x
@@ -352,7 +362,7 @@ func TestFailuresKeepSecret(t *testing.T) {
 	s.refresh()
 	s.reason("SyncFailed")
 	// O cambia la clave por otra suya.
-	z.edit(func() { z.secrets["A"] = good; z.token.WrapKey = crypto.Random(32) })
+	z.edit(func() { z.secrets["A"] = good; z.wrapped = crypto.Random(60) })
 	s.refresh()
 	s.reason("IntegrityError")
 	if got := s.secret(); got.ResourceVersion != version || string(got.Data["A"]) != "dos" {
@@ -454,6 +464,31 @@ func TestKeys(t *testing.T) {
 	z.set("con espacio", string(bytes.Repeat([]byte("x"), 1<<20)))
 	s.refresh()
 	s.reason("TooLarge")
+}
+
+func TestReferences(t *testing.T) {
+	s, z := newSpace(t), newZek(t)
+	z.set("HOST", "db.interna")
+	z.set("URL", "postgres://${{HOST}}/tienda")
+	z.set("ROTA", "${{NO_EXISTE}}")
+	s.zekSecret(z, nil)
+	if m := s.reason("BadReference"); strings.Contains(m, "ROTA") || strings.Contains(m, "NO_EXISTE") {
+		t.Fatalf("el estado revela nombres de secretos: %s", m)
+	}
+	// Una referencia rota no estorba a quien no la usa.
+	zs := s.get()
+	zs.Spec.Keys = []v1alpha1.Key{{Name: "URL"}}
+	if err := kube.Update(t.Context(), zs); err != nil {
+		t.Fatal(err)
+	}
+	s.reason("Synced")
+	if got := s.secret(); len(got.Data) != 1 || string(got.Data["URL"]) != "postgres://db.interna/tienda" {
+		t.Fatalf("%v", got.Data)
+	}
+	// Cambiar lo referenciado cambia el resultado.
+	z.set("HOST", "otra")
+	s.refresh()
+	s.eventually("valor nuevo", func() bool { return string(s.secret().Data["URL"]) == "postgres://otra/tienda" })
 }
 
 func TestRestart(t *testing.T) {

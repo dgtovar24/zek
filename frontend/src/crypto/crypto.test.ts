@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import vectors from '../../../docs/crypto-vectors/v1.json';
 import {
   type Bytes, createQuorum, createToken, defaultKdf, derivePassword, deriveKey, type EnvRef, fingerprint, formatRecoveryKey, importAes, importIdentity,
-  IntegrityError, newEnvKey, newPrivateKeys, newRecoveryKey, openPrivateKeys, openSecret, openTokenKey, parseRecoveryKey, random, recoverEnvKeys,
-  recoveryKek, releaseShare, sealPrivateKeys, sealSecret, sha256, signIdentity, signPin, toHex, unwrapEnvKey, utf8, verifyIdentity, verifyPin, verifyQuorum,
+  IntegrityError, newEnvKey, newPrivateKeys, newRecoveryKey, openNote, openPersonal, openPrivateKeys, openSecret, openTokenKey, openTokenLink, parseRecoveryKey, random, recoverEnvKeys,
+  recoveryKek, releaseShare, sealNote, sealPersonal, sealPrivateKeys, sealSecret, sealTokenLink, sha256, signIdentity, signPin, toHex, unwrapEnvKey, utf8, verifyIdentity, verifyPin, verifyQuorum, verifyTokenKey,
   wrapEnvKey, wrapForQuorum,
 } from '.';
 import { context, u32, uuidBytes } from './bytes';
@@ -49,17 +49,26 @@ describe('vectores compartidos con la CLI', () => {
     const raw = await unwrapEnvKey(id, w, hex(v.env_wrap.signature), id.public.sign, vRef, v.env_wrap.user_id);
     expect(toHex(raw)).toBe(v.env_wrap.environment_key);
     const key = await importAes(raw);
-    expect(await openSecret(key, hex(v.secret.ciphertext), vRef, v.secret.id, v.secret.version)).toEqual(JSON.parse(v.secret.plaintext));
+    expect(await openSecret(key, hex(v.secret.ciphertext), vRef, v.secret.id, v.secret.version)).toEqual({ ...(JSON.parse(v.secret.plaintext) as object), renew_at: '' });
     const aad = context('zek-v1-secret', ...[vRef.org, vRef.project, vRef.env, v.secret.id].map(uuidBytes), u32(v.secret.version), u32(vRef.keyVersion));
     expect(toHex(await seal(key, utf8(v.secret.plaintext), aad, hex(v.secret.nonce)))).toBe(v.secret.ciphertext);
     expect(toHex(await openTokenKey(v.service_token.token, hex(v.service_token.wrapped_key), vRef))).toBe(v.env_wrap.environment_key);
+
+    const t = v.service_token;
+    expect(await verifyTokenKey(id.public.sign, vRef, hex(t.enc_public_key), t.token.slice(7, 39), hex(t.key_signature))).toBe(true);
+    const link = { ephemeralKey: hex(t.link_ephemeral_key), ciphertext: hex(t.link_ciphertext) };
+    expect(toHex(await openTokenLink(t.token, link, raw, { ...vRef, keyVersion: vRef.keyVersion + 1 }))).toBe(t.next_environment_key);
+    const p = v.personal;
+    const mine = await openPersonal(id, { ephemeralKey: hex(p.ephemeral_key), ciphertext: hex(p.ciphertext) }, hex(p.signature), vRef, v.env_wrap.user_id, p.version);
+    expect({ values: mine }).toEqual(JSON.parse(p.plaintext));
+    expect(await openNote(key, vRef, v.change_note.change_id, hex(v.change_note.ciphertext))).toBe(v.change_note.plaintext);
   });
 });
 
 describe('servidor malicioso', () => {
   it('no puede mover ni rebobinar un secreto', async () => {
     const [r, id, key] = [ref(), uuid(), await importAes(newEnvKey())];
-    const ct = await sealSecret(key, r, id, 5, { key: 'A', value: 'b', tags: [], comment: '' });
+    const ct = await sealSecret(key, r, id, 5, { key: 'A', value: 'b', tags: [], comment: '', renew_at: '' });
     await expect(openSecret(key, ct, r, id, 5)).resolves.toMatchObject({ value: 'b' });
     for (const [x, i, n] of [
       [{ ...r, org: uuid() }, id, 5], [{ ...r, project: uuid() }, id, 5], [{ ...r, env: uuid() }, id, 5],
@@ -116,11 +125,36 @@ it('el Recovery Kit detecta erratas y se lee desde el archivo completo', async (
 it('el servidor recibe solo el hash del token', async () => {
   const r = ref();
   const raw = newEnvKey();
-  const t = await createToken(raw, r);
+  const { identity } = await person();
+  const t = await createToken(identity, raw, r);
   const [, auth = '', wrap = ''] = t.token.split('.');
   expect(toHex(t.authHash)).toBe(toHex(await sha256(utf8(auth))));
   expect(wrap).toHaveLength(43);
   expect(toHex(await openTokenKey(t.token, t.wrappedKey, r))).toBe(toHex(raw));
+});
+
+it('un token sigue abriendo tras rotar, pero solo con las dos claves', async () => {
+  const [r, old, next] = [ref(), newEnvKey(), newEnvKey()];
+  const { identity } = await person();
+  const t = await createToken(identity, old, r);
+  expect(await verifyTokenKey(identity.public.sign, r, t.publicKey, t.publicId, t.signature)).toBe(true);
+  expect(await verifyTokenKey(identity.public.sign, r, random(32), t.publicId, t.signature)).toBe(false);
+  const to = { ...r, keyVersion: 2 };
+  const link = await sealTokenLink(t.publicKey, old, next, to, t.publicId);
+  expect(toHex(await openTokenLink(t.token, link, old, to))).toBe(toHex(next));
+  await expect(openTokenLink(t.token, link, newEnvKey(), to)).rejects.toThrow(IntegrityError);
+  await expect(openTokenLink((await createToken(identity, old, r)).token, link, old, to)).rejects.toThrow(IntegrityError);
+});
+
+it('los valores personales solo valen firmados por su dueño y en su versión', async () => {
+  const [ana, eve, r] = [await person(), await person(), ref()];
+  const e = await sealPersonal(ana.identity, { A: 'mía' }, r, ana.id, 3);
+  expect(await openPersonal(ana.identity, e, e.signature, r, ana.id, 3)).toEqual({ A: 'mía' });
+  await expect(openPersonal(ana.identity, e, e.signature, r, ana.id, 2)).rejects.toThrow(IntegrityError);
+  const forged = await sealPersonal({ ...eve.identity, public: { ...eve.identity.public, enc: ana.identity.public.enc } }, { A: 'suya' }, r, ana.id, 3);
+  await expect(openPersonal(ana.identity, forged, forged.signature, r, ana.id, 3)).rejects.toThrow(IntegrityError);
+  const key = await importAes(newEnvKey());
+  await expect(openNote(key, r, uuid(), await sealNote(key, r, uuid(), 'x'))).rejects.toThrow(IntegrityError);
 });
 
 it('quórum: con el umbral se recupera, con menos no', async () => {
