@@ -141,6 +141,50 @@ jobs:
           npm audit --audit-level=moderate
           npm audit signatures
 
+  # Lo mismo que hará release.yml, sin publicar nada: los fallos de
+  # empaquetado se ven aquí y no con la etiqueta ya puesta.
+  packages:
+    name: Paquetes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: cli/go.mod
+          cache-dependency-path: cli/go.sum
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: cli/release.sh 0.0.0
+      - run: make desktop && node desktop/scripts/package.js 0.0.0
+      - name: Operador para las dos arquitecturas
+        run: |
+          docker buildx create --use
+          docker buildx build -f deploy/kubernetes/Dockerfile --platform linux/amd64,linux/arm64 --output type=cacheonly .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: zek_desktop_darwin_amd64
+          path: release/zek_desktop_darwin_amd64.zip
+          retention-days: 1
+
+  mac:
+    name: App de escritorio en un Mac
+    needs: packages
+    runs-on: macos-15-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: zek_desktop_darwin_amd64
+      - run: desktop/scripts/smoke-macos.sh zek_desktop_darwin_amd64.zip
+
   e2e:
     name: Imagen de producción
     runs-on: ubuntu-24.04
