@@ -128,16 +128,31 @@ jobs:
           $version = .\zek.exe --version
           if ($version -ne "zek $($env:GITHUB_REF_NAME.Substring(1))") { throw "versión inesperada: $version" }
 
-  # Descarga la imagen sin iniciar sesión y la despliega como dice el README.
+  # Descarga la imagen sin iniciar sesión, comprueba sus firmas como dice
+  # docs/verificar.md y la despliega como dice el README.
   desplegar:
     name: Desplegar la imagen publicada
     needs: release
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: cli/go.mod
+          cache: false
+      - run: |
+          go install github.com/sigstore/cosign/v3/cmd/cosign@v3.1.7
+          identity='^https://github\.com/dgtovar24/zek/\.github/workflows/release\.yml@refs/tags/v'
+          issuer=https://token.actions.githubusercontent.com
+          cosign verify "$IMAGE" --output text \
+            --certificate-identity-regexp "$identity" --certificate-oidc-issuer "$issuer"
+          cosign verify-attestation "$IMAGE" --type cyclonedx \
+            --certificate-identity-regexp "$identity" --certificate-oidc-issuer "$issuer" > /dev/null
+        env:
+          IMAGE: ghcr.io/${{ github.repository }}@${{ needs.release.outputs.digest }}
       - run: |
           docker pull "$IMAGE"
           docker tag "$IMAGE" zek:local
