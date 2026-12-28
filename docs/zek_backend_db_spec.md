@@ -48,7 +48,7 @@ Todos tienen límite por IP. Los marcados con † anotan los fallos en la audito
 
 | Método y ruta | Qué hace | Límite |
 | --- | --- | --- |
-| `GET /status` | Dice si ya hay un administrador | 60/min |
+| `GET /status` | Dice si ya hay un administrador (`initialized`) y la versión de la API (`api`) | 60/min |
 | `POST /auth/bootstrap` | Crea la primera cuenta con el token del servidor | 5 cada 15 min |
 | `POST /auth/prelogin` | Sal y parámetros de Argon2id. Inventados y estables si la cuenta no existe | 60/min |
 | `POST /auth/login` † | Comprueba el `AuthSecret`. Abre sesión o pide el segundo factor | 20/min por IP, 10/min por cuenta y espera creciente |

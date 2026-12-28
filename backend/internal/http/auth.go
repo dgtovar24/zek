@@ -115,7 +115,7 @@ func (s *Server) status(_ http.ResponseWriter, r *http.Request) (any, error) {
 	}
 	var n int64
 	err := s.store.Tx(r.Context(), database.Scope{}, func(q *db.Queries) (err error) { n, err = q.CountUsers(r.Context()); return err })
-	return map[string]any{"initialized": n > 0}, err
+	return map[string]any{"initialized": n > 0, "api": apiVersion}, err
 }
 
 // ---------------------------------------------------------------- Bootstrap
