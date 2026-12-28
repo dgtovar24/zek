@@ -12,12 +12,18 @@ updates:
     schedule: { interval: weekly }
     cooldown: { default-days: 7 }
     groups: { npm: { patterns: ["*"] } }
+  # Los cambios de versión mayor se hacen a mano: PostgreSQL no arranca con los
+  # datos de la anterior, y Node tiene que coincidir con el de desarrollo.
   - package-ecosystem: docker
     directory: /deploy
     schedule: { interval: weekly }
+    ignore:
+      - { dependency-name: "*", update-types: ["version-update:semver-major"] }
   - package-ecosystem: docker-compose
     directory: /deploy
     schedule: { interval: weekly }
+    ignore:
+      - { dependency-name: "*", update-types: ["version-update:semver-major"] }
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
