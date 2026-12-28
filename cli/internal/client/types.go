@@ -67,6 +67,7 @@ type Environment struct {
 	Name      string    `json:"name"`
 	Slug      string    `json:"slug"`
 	Protected bool      `json:"protected"`
+	Approval  bool      `json:"require_approval"`
 	HasKey    bool      `json:"has_key"`
 	CanWrite  bool      `json:"can_write"`
 }
@@ -104,6 +105,39 @@ type Secrets struct {
 	Secrets    []Secret `json:"secrets"`
 }
 
+// Trashed es un secreto de la papelera.
+type Trashed struct {
+	ID         uuid.UUID `json:"id"`
+	Version    uint32    `json:"version"`
+	Ciphertext []byte    `json:"ciphertext"`
+	DeletedAt  time.Time `json:"deleted_at"`
+	DeletedBy  string    `json:"deleted_by"`
+	PurgeAt    time.Time `json:"purge_at"`
+}
+
+// Personal son los valores personales, cifrados para su dueño. La versión 0
+// indica que no hay.
+type Personal struct {
+	Version      uint32 `json:"version"`
+	EphemeralKey []byte `json:"ephemeral_key"`
+	Ciphertext   []byte `json:"ciphertext"`
+	Signature    []byte `json:"signature"`
+}
+
+// Proposal es un cambio que espera la aprobación de otra persona.
+type Proposal struct {
+	ID    uuid.UUID `json:"id"`
+	Note  []byte    `json:"note,omitempty"`
+	Batch *Batch    `json:"batch"`
+}
+
+// KeyLink lleva un Service Token de una versión de la clave a la siguiente.
+type KeyLink struct {
+	KeyVersion   uint32 `json:"key_version"`
+	EphemeralKey []byte `json:"ephemeral_key"`
+	Ciphertext   []byte `json:"ciphertext"`
+}
+
 // TokenEnvironment es lo mismo, visto con un Service Token.
 type TokenEnvironment struct {
 	OrgID         uuid.UUID `json:"org_id"`
@@ -112,9 +146,12 @@ type TokenEnvironment struct {
 	EnvironmentID uuid.UUID `json:"environment_id"`
 	Slug          string    `json:"environment_slug"`
 	Protected     bool      `json:"protected"`
+	Approval      bool      `json:"require_approval"`
 	CanWrite      bool      `json:"can_write"`
 	KeyVersion    uint32    `json:"key_version"`
 	WrappedKey    []byte    `json:"wrapped_key"`
+	WrapVersion   uint32    `json:"wrap_key_version"` // la de cuando se creó el token
+	KeyLinks      []KeyLink `json:"key_links"`        // una por rotación posterior
 	Secrets       []Secret  `json:"secrets"`
 }
 
@@ -125,6 +162,7 @@ type Batch struct {
 	Create     []Sealed    `json:"create"`
 	Update     []Sealed    `json:"update"`
 	Delete     []uuid.UUID `json:"delete"`
+	Restore    []uuid.UUID `json:"restore,omitempty"` // de la papelera
 }
 
 // Sealed es una versión cifrada de un secreto.
