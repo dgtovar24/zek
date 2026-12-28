@@ -31,6 +31,9 @@ func (t *terminal) open() error {
 	if t.in != nil {
 		return nil
 	}
+	if t.off {
+		return errNoTerminal
+	}
 	in, out, err := console()
 	if err != nil {
 		return errNoTerminal

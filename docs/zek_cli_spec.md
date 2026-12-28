@@ -24,6 +24,8 @@ Descifra en tu equipo y pasa los secretos a tus programas. `zek ORDEN --help` ti
 
 `-e` o `--env` elige el entorno. Sin ella se usa el de `.zek.json`.
 
+`zek mcp` es un servidor MCP para agentes de IA: les enseña los nombres de los secretos, nunca los valores. `--dir`, `-e`. Tiene su propia [guía](mcp.md).
+
 Los entornos protegidos piden escribir su nombre antes de cambiar nada. En un script, `--confirm NOMBRE`. Para el resto de preguntas, `-y`.
 
 Si el entorno exige aprobación, las órdenes que cambian secretos envían una propuesta en lugar de guardar. `-m` añade el motivo. Se aprueban en la web. Con un Service Token fallan, porque un token no puede proponer.
