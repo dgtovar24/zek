@@ -19,7 +19,14 @@ const icon = (name, cls = '') => `<svg${cls && ` class="${cls}"`} aria-hidden="t
 export const slug = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, '').trim().replace(/\s/g, '-');
 
 const entities = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'" };
-const plain = (html) => html.replace(/<\/?(?:a|code|em|i|span|strong)\b[^>]*>/g, '').replace(/<[^>]+>/g, ' ').replace(/&(?:amp|lt|gt|quot|#39);/g, (e) => entities[e]).replace(/\s+/g, ' ').trim();
+const inline = /^<\/?(?:a|code|em|i|span|strong)\b/;
+
+/** El texto de un HTML nuestro. Es para buscar y nombrar apartados: no vale para limpiar HTML ajeno. */
+const plain = (html) => html
+  .split(/(<[^>]+>|&(?:amp|lt|gt|quot|#39);)/)
+  // Al partir con un grupo, las posiciones impares son las etiquetas y entidades.
+  .map((part, i) => (i % 2 === 0 ? part : entities[part] ?? (inline.test(part) ? '' : ' ')))
+  .join('').replace(/\s+/g, ' ').trim();
 
 /** Atenúa los comentarios de las órdenes de terminal. */
 const comments = (code) => escape(code).replace(/(^|\s)(# .*)$/gm, '$1<i>$2</i>');
