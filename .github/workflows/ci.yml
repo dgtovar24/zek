@@ -115,6 +115,30 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  desktop:
+    name: App de escritorio
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm test
+      - name: Vulnerabilidades y firmas de los paquetes
+        run: |
+          npm audit --audit-level=moderate
+          npm audit signatures
+
   e2e:
     name: Imagen de producción
     runs-on: ubuntu-24.04
@@ -134,7 +158,9 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci --ignore-scripts --no-audit --no-fund
         working-directory: frontend
-      - run: make image cli
+      - run: make image cli desktop
+      - name: Permitir el sandbox de Chromium en la app de escritorio
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Pruebas de extremo a extremo
         run: deploy/e2e.sh
         env:

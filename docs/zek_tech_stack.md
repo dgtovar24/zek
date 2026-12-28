@@ -44,6 +44,10 @@ Hace falta un navegador con X25519 y Ed25519 en Web Crypto: Chrome y Edge 137, F
 
 El aspecto parte del [design system](design/zek-design-system.html) y se concentra en el tema. Las pantallas usan sus roles, no colores sueltos, así que se puede cambiar la imagen sin tocarlas.
 
+## App de escritorio
+
+Electron, sin más dependencias en lo que se instala: el código de `desktop/src` se ejecuta tal cual, sin compilar. Por qué Electron y no Tauri: [decisión 0017](adr/0017-app-de-escritorio.md). `@electron/packager`, `@electron/fuses` y `rcodesign` solo intervienen al empaquetar.
+
 ## Despliegue
 
 | Pieza | Por qué |

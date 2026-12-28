@@ -46,7 +46,7 @@ Es la hipótesis de partida. Sigue sin poder leer lo guardado, y esto es lo que 
 
 Lo que **sí** puede hacer:
 
-- **Servir una página web modificada** que robe la contraseña al escribirla. Es el límite de cualquier aplicación cifrada que se carga desde un servidor. La CLI no lo tiene: se instala aparte y va firmada. Para lo más delicado, usa la CLI.
+- **Servir una página web modificada** que robe la contraseña al escribirla. Es el límite de cualquier aplicación cifrada que se carga desde un servidor. La CLI y la [app de escritorio](docs/escritorio.md) no lo tienen: se instalan aparte y no ejecutan nada que venga del servidor. Para lo más delicado, usa una de las dos.
 - Negarse a funcionar, borrar datos o esconder que existe una versión nueva a quien nunca la ha visto.
 - Cambiar entre sí los nombres de los entornos, porque no van cifrados. La clave de cada uno sigue siendo la suya y la huella de quien la firmó también, pero alguien podría creer que mira `dev` y mirar `prod`.
 - **Saltarse la aprobación de cambios** o atribuir una propuesta a otra persona. Que haga falta una segunda persona lo exige el servidor. No le sirve para escribir secretos suyos, porque no tiene la clave, pero sí para aplicar una propuesta que nadie aprobó.
@@ -108,7 +108,7 @@ Dependencias fijadas y sin scripts de instalación, imágenes y acciones fijadas
 
 Decisiones tomadas a sabiendas. Si alguna no te vale, tenla en cuenta antes de desplegar.
 
-1. **La página la sirve el mismo servidor en el que no se confía.** Ver arriba. Un paso futuro sería una extensión o una aplicación de escritorio.
+1. **La página la sirve el mismo servidor en el que no se confía.** Ver arriba. Quien use la app de escritorio o la CLI lo evita, pero cada persona elige: el servidor no puede exigirlo, porque también podría mentir sobre eso.
 2. **El `AuthSecret` llega al servidor** dentro de TLS. OPAQUE lo evitaría y está previsto para una versión 2 del protocolo.
 3. **El límite de intentos por cuenta permite molestar.** Quien conozca un nombre de usuario puede agotarlo y retrasar su entrada un minuto. Sin él, un ataque repartido entre muchas IP no tendría freno.
 4. **Las sesiones guardan la IP y el navegador en claro**, para que cada persona reconozca las suyas y pueda cerrarlas.
