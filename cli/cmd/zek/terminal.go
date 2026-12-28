@@ -25,6 +25,9 @@ type terminal struct {
 var errNoTerminal = errors.New("hace falta una terminal interactiva")
 
 func (t *terminal) open() error {
+	if t.off {
+		return errNoTerminal
+	}
 	if t.in != nil {
 		return nil
 	}

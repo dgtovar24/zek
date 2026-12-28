@@ -40,7 +40,7 @@ test('la web y la CLI cifran igual', async ({ ana }) => {
     expect(run).toMatchObject({ code: 3, out: `${web}|${cli}` });
 
     writeFileSync(join(dir, 'x.env'), `NUEVA=1\nWEB='${web}'\n`);
-    expect(zek(['push', 'x.env', '--prune', '--yes']).err).toContain('1 creado, 1 borrado');
+    expect(zek(['push', 'x.env', '--prune', '--yes']).err).toContain('1 creado, 1 a la papelera');
     expect(zek(['push', 'x.env', '--env', 'prod', '--yes'])).toMatchObject({ code: 1 }); // protegido
     expect(zek(['push', 'x.env', '--env', 'prod', '--confirm', 'prod'])).toMatchObject({ code: 0 });
   });

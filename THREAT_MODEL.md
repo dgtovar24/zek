@@ -16,6 +16,8 @@ Conviene tenerlo presente al poner nombres:
 - Nombres de usuario, organizaciones, proyectos, entornos y Service Tokens, y las descripciones de los proyectos.
 - Quién tiene acceso a qué, cuándo entra cada persona, desde qué IP y con qué navegador.
 - Cuántos secretos hay, cuánto ocupan, cuántas versiones tienen y cuándo cambian.
+- Quién tiene valores personales en cada entorno y cuánto ocupan juntos, pero no cuántos son ni cómo se llaman.
+- Quién propone, aprueba o rechaza un cambio y a cuántos secretos afecta. El motivo va cifrado.
 
 ## Frente a quién
 
@@ -37,6 +39,9 @@ Es la hipótesis de partida. Sigue sin poder leer lo guardado, y esto es lo que 
 | Presentarse como un compañero nuevo | Hay que confirmar la huella a mano. Quien entra por invitación comprueba la de quien le invitó, que viaja en el propio enlace, en la parte que el navegador no envía |
 | Devolver una versión antigua | El cliente recuerda la última vista: la web con la pestaña abierta, la CLI en disco |
 | Rebajar Argon2id para adivinar la contraseña | El cliente rechaza parámetros por debajo del mínimo |
+| Dar a un Service Token una clave suya al rotar | Cada enlace depende de la clave anterior, que el servidor no tiene |
+| Meter un token inventado para que la próxima rotación le dé la clave | La clave del token va firmada por quien lo creó, y se comprueba antes de rotar |
+| Cambiar los valores personales de alguien | Van firmados por esa misma persona |
 | Colarse en la recuperación por quórum | La clave pública y el número de custodios van firmados por quien la creó |
 
 Lo que **sí** puede hacer:
@@ -44,6 +49,8 @@ Lo que **sí** puede hacer:
 - **Servir una página web modificada** que robe la contraseña al escribirla. Es el límite de cualquier aplicación cifrada que se carga desde un servidor. La CLI no lo tiene: se instala aparte y va firmada. Para lo más delicado, usa la CLI.
 - Negarse a funcionar, borrar datos o esconder que existe una versión nueva a quien nunca la ha visto.
 - Cambiar entre sí los nombres de los entornos, porque no van cifrados. La clave de cada uno sigue siendo la suya y la huella de quien la firmó también, pero alguien podría creer que mira `dev` y mirar `prod`.
+- **Saltarse la aprobación de cambios** o atribuir una propuesta a otra persona. Que haga falta una segunda persona lo exige el servidor. No le sirve para escribir secretos suyos, porque no tiene la clave, pero sí para aplicar una propuesta que nadie aprobó.
+- Entregar a un Service Token un estado antiguo del entorno, completo y coherente. Un programa sin memoria entre ejecuciones no puede saber que hay otro más nuevo.
 - Ver el `AuthSecret` cuando alguien inicia sesión y probar contraseñas contra él, al mismo coste que con la base de datos.
 
 ### Alguien ataca desde la red
@@ -69,9 +76,10 @@ Eso **no** impide que lea los valores por otro camino. Si puede ejecutar órdene
 ### Alguien de dentro
 
 - **Sin acceso a un entorno:** no tiene su clave. No depende de que el servidor le diga que no.
-- **Que deja el equipo:** al revocarle se rota la clave y se vuelve a cifrar todo. Lo que ya leyó, lo sabe: Zek muestra la lista de secretos que conviene cambiar en su origen.
+- **Que deja el equipo:** al revocarle se rota la clave y se vuelve a cifrar todo. Lo que ya leyó, lo sabe: Zek muestra la lista de secretos que conviene cambiar en su origen. Los Service Tokens que creó se anulan. Los de otras personas siguen valiendo: si pudo copiar alguno, revócalo.
+- **Que tuvo la clave y además controla el servidor:** con las dos cosas podría desviar un Service Token hacia una clave suya en la siguiente rotación. Si temes ese caso, anula todos los tokens al rotar.
 - **Que administra la organización:** puede gestionar cualquier proyecto, pero no descifra un entorno hasta que alguien con la clave se la da. Queda en la auditoría.
-- **Que puede escribir secretos:** puede influir en los programas que los reciben, porque algunas variables de entorno cambian su comportamiento (`NODE_OPTIONS`, `LD_PRELOAD`). Da permiso de escritura con la misma prudencia que acceso al código.
+- **Que puede escribir secretos:** puede influir en los programas que los reciben, porque algunas variables de entorno cambian su comportamiento (`NODE_OPTIONS`, `LD_PRELOAD`). Da permiso de escritura con la misma prudencia que acceso al código y, en los entornos delicados, exige que otra persona apruebe los cambios.
 
 ### Alguien altera el registro
 
@@ -100,9 +108,10 @@ Decisiones tomadas a sabiendas. Si alguna no te vale, tenla en cuenta antes de d
 2. **El `AuthSecret` llega al servidor** dentro de TLS. OPAQUE lo evitaría y está previsto para una versión 2 del protocolo.
 3. **El límite de intentos por cuenta permite molestar.** Quien conozca un nombre de usuario puede agotarlo y retrasar su entrada un minuto. Sin él, un ataque repartido entre muchas IP no tendría freno.
 4. **Las sesiones guardan la IP y el navegador en claro**, para que cada persona reconozca las suyas y pueda cerrarlas.
-5. **Borrar un secreto lo borra de verdad**, con su historial. Queda constancia en la auditoría, pero no se puede recuperar.
+5. **Borrar un secreto no lo destruye al momento.** Pasa 30 días en la papelera, cifrado, y quien pueda leer el entorno puede verlo. Quien administra puede vaciarla antes. Las copias de seguridad anteriores lo conservan.
 6. **La memoria no se puede limpiar del todo.** JavaScript y las cadenas de Go no permiten sobrescribir cada copia. Zek borra lo que controla, desactiva los volcados de memoria de la CLI y acorta el tiempo que las claves están abiertas.
 7. **El portapapeles se borra a ciegas si el navegador no deja leerlo.** Puede llevarse algo que copiaste después.
 8. **Valkey no guarda nada en disco.** Si se reinicia, hay que volver a iniciar sesión y se olvidan los límites en curso.
 9. **`zek_migrator` es superusuario de su PostgreSQL**, pero solo existe en el contenedor que migra y termina. El servidor nunca recibe su contraseña.
 10. **Sin tercero de confianza, sin red de seguridad:** quien pierda la contraseña y el Recovery Kit pierde sus claves. La recuperación por quórum cubre a la organización, no a la persona.
+11. **Los avisos de renovación dependen de abrir el entorno.** La fecha va cifrada, así que el servidor no puede avisar por su cuenta. La web solo cuenta los entornos que has abierto en esa sesión.

@@ -8,6 +8,9 @@ Los secretos se cifran en el navegador o en la terminal antes de salir de tu equ
 - **Una clave por entorno.** Quien tiene acceso a `dev` no puede descifrar `prod`, aunque tenga la base de datos delante.
 - **Sin terceros.** Ni correo, ni SMS, ni cuentas de Google. Funciona en una red sin Internet.
 - **Revocar es rotar.** Al sacar a alguien se cambia la clave, se vuelve a cifrar el entorno y se avisa de lo que pudo ver.
+- **Cada persona, sus valores.** Cambia un secreto solo para ti, sin tocar el del equipo ni enseñárselo a nadie.
+- **Cambios con dos personas.** Un entorno puede exigir que otra persona apruebe lo que se modifica.
+- **Red de seguridad.** `zek scan` avisa si vas a subir un secreto a git, y lo borrado espera 30 días en la papelera.
 - **Auditoría encadenada.** Si alguien altera el registro desde la base de datos, se nota.
 
 > [!WARNING]

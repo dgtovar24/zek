@@ -3,7 +3,7 @@ import { useUi } from '../stores/ui';
 import { api, ApiError } from './client';
 import { VAULT } from './query';
 import type { Invitation, Me, Member, Org, OrgMember, OrgSummary, Person, Project, ProjectSummary, Quorum } from './types';
-import { checkPerson, KeyChangedError, openEnvironment } from './vault';
+import { checkPerson, KeyChangedError, loadPersonal, openEnvironment } from './vault';
 
 /** null significa que no hay sesión iniciada. */
 export const loadMe = (): Promise<Me | null> =>
@@ -71,12 +71,17 @@ export const useEnvironment = (org: string, project: string, env: string | undef
     structuralSharing: false,
   });
 
+const personalKey = (org: string, project: string, env: string) => [VAULT, 'personal', org, project, env] as const;
+
+export const usePersonal = (org: string, project: string, env: string) =>
+  useQuery({ queryKey: personalKey(org, project, env), queryFn: () => loadPersonal(org, project, env), staleTime: 5 * 60_000, refetchOnWindowFocus: false });
+
 /** Refresca todo lo que muestra datos de un proyecto. */
 export function useRefreshProject(org: string, project: string) {
   const client = useQueryClient();
   return async () => {
     await Promise.all(
-      [['project', org, project], ['projects', org], ['members', org, project], ['tokens', org, project], ['invitations', org], ['quorum', org], [VAULT, 'env', org, project]].map((queryKey) =>
+      [['project', org, project], ['projects', org], ['members', org, project], ['tokens', org, project], ['invitations', org], ['quorum', org], [VAULT, 'env', org, project], [VAULT, 'personal', org, project], [VAULT, 'changes', org, project], [VAULT, 'trash', org, project]].map((queryKey) =>
         client.invalidateQueries({ queryKey }),
       ),
     );

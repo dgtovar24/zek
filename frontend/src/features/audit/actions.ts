@@ -4,7 +4,14 @@ export const groups: Record<string, Record<string, string>> = {
     SECRET_READ: 'Secretos leídos',
     SECRET_CREATED: 'Secreto creado',
     SECRET_UPDATED: 'Secreto actualizado',
-    SECRET_DELETED: 'Secreto eliminado',
+    SECRET_DELETED: 'Secreto a la papelera',
+    SECRET_RESTORED: 'Secreto restaurado',
+    SECRET_PURGED: 'Secretos borrados para siempre',
+    PERSONAL_VALUES_UPDATED: 'Valores personales cambiados',
+    CHANGE_PROPOSED: 'Cambio propuesto',
+    CHANGE_APPROVED: 'Cambio aprobado',
+    CHANGE_REJECTED: 'Cambio rechazado',
+    CHANGE_WITHDRAWN: 'Propuesta retirada',
   },
   'Equipo y claves': {
     INVITATION_CREATED: 'Invitación creada',
@@ -57,7 +64,7 @@ export const groups: Record<string, Record<string, string>> = {
 const names: Record<string, string> = Object.assign({}, ...Object.values(groups)) as Record<string, string>;
 export const actionName = (a: string): string => names[a] ?? a;
 
-const alarming = new Set(['LOGIN_FAILED', 'RECOVERY_FAILED', 'SECRET_DELETED', 'PROJECT_DELETED', 'ENVIRONMENT_DELETED', 'MEMBER_REVOKED', 'ORG_MEMBER_REMOVED', 'MFA_DISABLED', 'QUORUM_DELETED', 'QUORUM_MATERIAL_READ']);
+const alarming = new Set(['LOGIN_FAILED', 'RECOVERY_FAILED', 'SECRET_DELETED', 'SECRET_PURGED', 'PROJECT_DELETED', 'ENVIRONMENT_DELETED', 'MEMBER_REVOKED', 'ORG_MEMBER_REMOVED', 'MFA_DISABLED', 'QUORUM_DELETED', 'QUORUM_MATERIAL_READ']);
 export const isAlarming = (a: string): boolean => alarming.has(a);
 
 export const sources: Record<string, string> = { web: 'Web', cli: 'CLI', token: 'Service Token', system: 'Sistema' };

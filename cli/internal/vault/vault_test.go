@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -28,6 +29,9 @@ type world struct {
 	secrets    client.Secrets
 	pins       []client.Pin
 	batch      *client.Batch
+	personal   client.Personal
+	proposal   *client.Proposal
+	trash      []client.Trashed
 	api        *client.Client
 	asked      int
 	answer     Trust
@@ -61,6 +65,18 @@ func setup(t *testing.T) *world {
 	mux.HandleFunc("POST "+path, func(rw http.ResponseWriter, r *http.Request) {
 		w.batch = new(client.Batch)
 		_ = json.NewDecoder(r.Body).Decode(w.batch)
+		rw.WriteHeader(http.StatusNoContent)
+	})
+	env := strings.TrimSuffix(path, "/secrets")
+	mux.HandleFunc("GET "+env+"/personal", reply(func() any { return w.personal }))
+	mux.HandleFunc("PUT "+env+"/personal", func(rw http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&w.personal)
+		rw.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("GET "+env+"/trash", reply(func() any { return w.trash }))
+	mux.HandleFunc("POST "+env+"/changes", func(rw http.ResponseWriter, r *http.Request) {
+		w.proposal = new(client.Proposal)
+		_ = json.NewDecoder(r.Body).Decode(w.proposal)
 		rw.WriteHeader(http.StatusNoContent)
 	})
 	srv := httptest.NewServer(mux)
@@ -219,7 +235,7 @@ func TestOpenToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := client.TokenEnvironment{OrgID: ref.Org, ProjectID: ref.Project, EnvironmentID: ref.Env, Slug: "dev", KeyVersion: 2, WrappedKey: tok.SealEnvKey(key, ref), Secrets: []client.Secret{{ID: id, Version: 1, Ciphertext: ct}}}
+	out := client.TokenEnvironment{OrgID: ref.Org, ProjectID: ref.Project, EnvironmentID: ref.Env, Slug: "dev", KeyVersion: 2, WrapVersion: 2, WrappedKey: tok.SealEnvKey(key, ref), Secrets: []client.Secret{{ID: id, Version: 1, Ciphertext: ct}}}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer zek_st_pub.secreto" {
 			t.Error("la clave del token no debe viajar:", r.Header.Get("Authorization"))
@@ -235,8 +251,136 @@ func TestOpenToken(t *testing.T) {
 	if err != nil || e.Find("A").Value != "1" {
 		t.Fatal(e, err)
 	}
+	// Dos rotaciones después sigue abriendo, siguiendo los enlaces en orden.
+	first := out
+	links, now := []client.KeyLink{}, key
+	for range 2 {
+		next := crypto.Random(32)
+		ref.KeyVersion++
+		l, err := crypto.SealTokenLink(tok.PublicKey(), now, next, ref, "pub")
+		if err != nil {
+			t.Fatal(err)
+		}
+		links, now = append(links, client.KeyLink{KeyVersion: ref.KeyVersion, EphemeralKey: l.EphemeralKey, Ciphertext: l.Ciphertext}), next
+	}
+	if ct, err = ref.SealSecret(now, id, 2, crypto.Secret{Key: "A", Value: "2"}); err != nil {
+		t.Fatal(err)
+	}
+	out.KeyVersion, out.KeyLinks, out.Secrets = 4, links, []client.Secret{{ID: id, Version: 2, Ciphertext: ct}}
+	if e, err := OpenToken(context.Background(), api, tok); err != nil || e.Find("A").Value != "2" {
+		t.Fatal(e, err)
+	}
+	for name, bad := range map[string][]client.KeyLink{"falta el último": links[:1], "falta el primero": links[1:], "desordenados": {links[1], links[0]}} {
+		out.KeyLinks = bad
+		if _, err := OpenToken(context.Background(), api, tok); !errors.Is(err, crypto.ErrIntegrity) {
+			t.Fatal(name, err)
+		}
+	}
+	out = first
 	out.EnvironmentID = uuid.New() // otro entorno con la misma clave envuelta
 	if _, err := OpenToken(context.Background(), api, tok); !errors.Is(err, crypto.ErrIntegrity) {
 		t.Fatal(err)
+	}
+}
+
+type guard map[uuid.UUID]uint32
+
+func (g guard) Check(now map[uuid.UUID]uint32) error {
+	for id, n := range now {
+		if n < g[id] {
+			return errors.New("retroceso")
+		}
+		g[id] = n
+	}
+	return nil
+}
+
+func TestPersonalAndReferences(t *testing.T) {
+	ctx := context.Background()
+	w := setup(t)
+	w.add(t, "URL", "http://${{A}}", 1)
+	g := guard{}
+	open := func() *Env {
+		t.Helper()
+		e, err := w.open("dev")
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.owner.Guard = g
+		return e
+	}
+	e := open()
+	if err := e.LoadPersonal(ctx); err != nil || len(e.Personal) != 0 {
+		t.Fatal(e.Personal, err)
+	}
+	e.Personal["A"], e.Personal["MIO"] = "localhost", "x"
+	if err := e.SavePersonal(ctx); err != nil || w.personal.Version != 1 {
+		t.Fatal(w.personal.Version, err)
+	}
+
+	e = open()
+	if v, err := e.Values(); err != nil || v["URL"] != "http://1" || v["MIO"] != "" {
+		t.Fatal("sin cargarlos no se aplican:", v, err)
+	}
+	if err := e.LoadPersonal(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := e.Values(); err != nil || v["URL"] != "http://localhost" || v["MIO"] != "x" || e.Raw()["URL"] != "http://${{A}}" {
+		t.Fatal(v, err)
+	}
+
+	saved := w.personal
+	w.personal = client.Personal{}
+	if err := open().LoadPersonal(ctx); err == nil {
+		t.Fatal("el servidor no puede hacerlos desaparecer")
+	}
+	saved.Signature[0] ^= 1
+	w.personal = saved
+	if err := open().LoadPersonal(ctx); !errors.Is(err, crypto.ErrIntegrity) {
+		t.Fatal(err)
+	}
+}
+
+func TestProposeAndRestore(t *testing.T) {
+	ctx := context.Background()
+	w := setup(t)
+	for i, s := range []crypto.Secret{{Key: "VIEJO", Value: "1"}, {Key: "VIEJO", Value: "2"}, {Key: "A", Value: "3"}} {
+		id := uuid.New()
+		ct, err := w.ref.SealSecret(w.key, id, 1, s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w.trash = append(w.trash, client.Trashed{ID: id, Version: 1, Ciphertext: ct, DeletedAt: time.Unix(int64(i), 0)})
+	}
+	e, err := w.open("dev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	trash, err := e.Trash(ctx)
+	if err != nil || len(trash) != 3 {
+		t.Fatal(trash, err)
+	}
+	for _, k := range []string{"A", "NADA"} { // uno ya existe y el otro no está
+		if _, err := e.PlanRestore(trash, []string{k}); err == nil {
+			t.Error(k)
+		}
+	}
+	p, err := e.PlanRestore(trash, []string{"VIEJO"})
+	if err != nil || p.batch.Restore[0] != w.trash[1].ID {
+		t.Fatal("debe volver el último borrado", err)
+	}
+	if err := e.Propose(ctx, p, "lo necesitamos"); err != nil {
+		t.Fatal(err)
+	}
+	if w.batch != nil || w.proposal.Batch.Restore[0] != w.trash[1].ID || strings.Contains(string(w.proposal.Note), "necesitamos") {
+		t.Fatalf("%+v", w.proposal)
+	}
+	note := "2027-01-01"
+	if p, err = e.Plan([]Change{{Key: "A", Value: "1", RenewAt: &note}, {Key: "B", Value: "2"}}); err != nil || strings.Join(p.Update, "") != "A" {
+		t.Fatal(p, err)
+	}
+	up := p.batch.Update[0]
+	if s, err := w.ref.OpenSecret(w.key, up.Ciphertext, up.ID, up.Version); err != nil || s.RenewAt != note || s.Value != "1" {
+		t.Fatal(s, err)
 	}
 }
