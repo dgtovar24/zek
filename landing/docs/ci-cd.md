@@ -4,11 +4,6 @@ description: Service Tokens y plantillas para GitHub Actions, GitLab CI y Docker
 ---
 Un programa sin nadie delante usa un **Service Token**: da acceso a un solo entorno, caduca siempre y se puede revocar al momento. Puede ser de solo lectura y aceptar solo algunas IP.
 
-<!--if:soon-->
-> [!NOTE]
-> La primera versión todavía no está publicada. Las plantillas servirán en cuanto salga.
-<!--/if-->
-
 ## Crear el token
 
 En la web, entra en el proyecto, abre **Service Tokens** y crea uno para el entorno. Se muestra una única vez, con esta forma:
@@ -82,11 +77,17 @@ docker run --mount type=bind,src=./zek_token,dst=/run/secrets/zek_token,ro \
   -e ZEK_TOKEN_FILE=/run/secrets/zek_token mi-app
 ```
 
+## Kubernetes
+
+El [operador](/docs/kubernetes/) mantiene un `Secret` del clúster con los secretos de un entorno. También puedes arrancar tu contenedor con `zek run`, como en Docker.
+
 ## Recomendaciones
 
 - **Fija la versión** de la CLI y [comprueba su firma](/docs/verificar/) en los procesos importantes. `latest` es cómodo, pero cambia sin avisar.
 - **Un token por uso.** Así puedes revocar uno sin parar el resto y sabes en la auditoría quién leyó qué.
 - **Solo lectura** salvo que el proceso tenga que escribir secretos.
 - **No ejecutes código de desconocidos con el token delante.** En GitHub, los secretos no llegan a las propuestas de otros repositorios: no lo cambies con `pull_request_target`.
-- **[Rotar la clave](/docs/proyectos/#rotar-la-clave) de un entorno revoca sus tokens.** También ocurre al sacar a alguien del entorno. La web avisa antes de confirmar.
+- **Los tokens siguen valiendo al [rotar la clave](/docs/proyectos/#rotar-la-clave).** Al sacar a alguien se anulan los que creó esa persona. Si pudo copiar otro, revócalo tú: Zek no lo sabe.
+- **Un entorno que exige aprobación no acepta cambios de un token**, aunque sea de escritura.
+- **Actualiza la CLI con el servidor.** Una CLI 1.0 no puede usar un token después de una rotación ni resuelve las referencias entre secretos.
 - **Evita `zek pull`** en CI: deja una copia en claro en el disco. `zek run` no.

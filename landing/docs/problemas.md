@@ -24,6 +24,18 @@ La clave pública de esa persona no es la que comprobaste. No le des acceso hast
 
 Lo que devuelve el servidor no es lo que alguien cifró. Puede que se haya manipulado la base de datos. Avisa a quien administra el servidor y compara con una [copia de seguridad](/docs/operacion/#copias-de-seguridad).
 
+### «Referencia rota»
+
+El valor usa `${{OTRO}}` y ese secreto no existe en el mismo entorno, o se refieren el uno al otro. Corrige el nombre. Mientras tanto, `zek run` no arrancará.
+
+### Una propuesta no se puede aprobar
+
+Algún secreto cambió después de enviarla. Quien la hizo tiene que retirarla y volver a proponerla.
+
+### He borrado un secreto por error
+
+Está en **Más opciones > Papelera** durante 30 días. [Restáuralo](/docs/secretos/#eliminar).
+
 ### «Tu red no está autorizada»
 
 La organización limita las IP. Conéctate a la red o a la VPN de tu empresa. Si administras el servidor, mira [más abajo](#nadie-puede-entrar-por-la-lista-de-ip).
@@ -48,7 +60,7 @@ La terminal no puede usarlas. Activa también una app autenticadora en [tu cuent
 
 ### «el Service Token no es válido, ha caducado o se ha revocado»
 
-Crea otro. Recuerda que rotar la clave de un entorno, o quitar a alguien de él, anula sus tokens.
+Crea otro. Un token se anula si lo revocas, si caduca, si sale del entorno quien lo creó o si se rotó la clave marcando que se revocaran. Los creados con la versión 1.0 se anulan en la primera rotación.
 
 ### «con un Service Token hay que definir también ZEK_SERVER»
 
@@ -57,6 +69,10 @@ La dirección no se toma de `.zek.json`, por seguridad. Define `ZEK_SERVER` junt
 ### «el servidor ha devuelto una versión anterior»
 
 El servidor muestra datos más antiguos que los que ya viste. Es normal si se acaba de restaurar una copia. Confírmalo con quien lo administra y borra el archivo que indica el mensaje. Si nadie ha restaurado nada, trátalo como un incidente.
+
+### «exige que otra persona apruebe los cambios, y un Service Token no puede proponerlos»
+
+Ese entorno [exige aprobación](/docs/proyectos/#exigir-que-otra-persona-apruebe). Haz el cambio con tu cuenta y pide a otra persona que lo apruebe.
 
 ### La orden se detiene al preguntar por una huella
 

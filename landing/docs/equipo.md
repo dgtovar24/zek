@@ -9,8 +9,9 @@ Dar acceso tiene tres pasos: invitas, la persona crea su cuenta y alguien con la
 | | Admin | Developer | Viewer |
 | --- | --- | --- | --- |
 | Leer secretos | Todos los entornos | Los que elijas | Los que elijas |
-| Cambiar secretos | Todos los entornos | Los que elijas con escritura | No |
+| Cambiar secretos y aprobar [propuestas](/docs/proyectos/#exigir-que-otra-persona-apruebe) | Todos los entornos | Los que elijas con escritura | No |
 | Gestionar entornos, miembros y Service Tokens | Sí | No | No |
+| Borrar para siempre lo que está en la papelera | Sí | No | No |
 | Ver la auditoría del proyecto | Sí | No | No |
 
 Además hay dos roles en la organización. Un **Miembro** solo ve los proyectos en los que participa. Un **Admin de la organización** gestiona la organización y todos sus proyectos, pero tampoco puede leer un entorno hasta que alguien le aprueba la clave.
@@ -63,7 +64,7 @@ En el menú de la persona, **Revocar acceso**. En una sola operación, Zek:
 
 El tercer paso importa: lo que esa persona ya leyó, lo sabe. Rotar la clave impide que lea lo nuevo, pero solo cambiar la contraseña de la base de datos o la clave del proveedor invalida lo que vio.
 
-Los Service Tokens de esos entornos dejan de funcionar y hay que generar otros.
+Los Service Tokens que creó esa persona dejan de funcionar. Los demás siguen valiendo: si pudo copiar alguno, marca **Revocar también los demás Service Tokens, por si los copió**.
 
 ### Expulsar de la organización
 

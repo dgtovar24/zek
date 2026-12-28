@@ -38,7 +38,7 @@ Si un custodio deja la empresa, desactívala y vuelve a crearla. La recuperació
 
 ## Auditoría
 
-Cada acción queda registrada con quién la hizo, cuándo, desde qué IP y si fue desde la web, la CLI o un Service Token.
+Cada acción queda registrada con quién la hizo, cuándo, desde qué IP y si fue desde la web, la app, la CLI o un Service Token.
 
 ![Registro de auditoría con filtros](/img/docs/auditoria.webp)
 

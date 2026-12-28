@@ -65,6 +65,8 @@ docker compose up -d
 docker compose run --rm migrate verify-audit-chain
 ```
 
+Lo eliminado dura 30 días en la papelera y después el servidor lo borra, pero sigue en las copias que hicieras antes.
+
 Prueba a restaurar de vez en cuando en otro equipo. Las CLI que vieron datos más nuevos que la copia avisarán de que el servidor ha retrocedido. Es lo correcto: una copia antigua y un ataque se ven igual.
 
 Qué pasa si pierdes cada contraseña:
@@ -83,6 +85,14 @@ docker compose up -d --build
 ```
 
 Las migraciones se aplican solas antes de arrancar el servidor. Haz antes una copia: no se deshacen solas. Para usar la imagen publicada en lugar de construirla, mira [verificar una versión](/docs/verificar/#imagen).
+
+### Pasar de la 1.0 a la 1.1
+
+Actualiza **el servidor y la CLI de todo el equipo a la vez**, también la de CI. Recarga además las pestañas abiertas de la web.
+
+- Una CLI 1.0 sigue leyendo secretos, pero no resuelve las [referencias](/docs/secretos/#usar-un-secreto-dentro-de-otro), ignora los valores personales y no puede usar un Service Token después de una rotación.
+- Los Service Tokens creados con la 1.0 siguen funcionando, pero se anulan la próxima vez que se rote su entorno. Para evitar sorpresas, cámbialos por otros nuevos. La web los marca con **Se pierde al rotar**.
+- La [app de escritorio](/docs/escritorio/) no se conecta a un servidor 1.0.
 
 ## Comprobar la auditoría
 

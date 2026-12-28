@@ -72,7 +72,7 @@ Antes de abrir un sobre se comprueba la firma y que la huella de quien firma sea
 
 ## Secretos
 
-El texto es JSON: `{"key", "value", "tags", "comment"}`. El servidor no conoce ni los nombres.
+El texto es JSON: `{"key", "value", "tags", "comment"}` y, si la tiene, `"renew_at"`, la fecha de renovación. Las [referencias](/docs/secretos/#usar-un-secreto-dentro-de-otro) se cifran sin resolver: las sustituye el cliente. El servidor no conoce ni los nombres.
 
 ```text
 aad = ctx("zek-v1-secret", org, proyecto, entorno, secreto, version, key_version)
@@ -81,6 +81,29 @@ aad = ctx("zek-v1-secret", org, proyecto, entorno, secreto, version, key_version
 El identificador lo genera el cliente (UUIDv7) porque forma parte del AAD. Un bloque copiado a otro entorno, a otro secreto o a otra versión no se abre.
 
 El AAD no impide que el servidor devuelva una versión antigua **diciendo que es antigua**. Para eso, cada cliente recuerda la versión más alta que ha visto: la web mientras la pestaña está abierta, la CLI en disco.
+
+## Valores personales
+
+Un único bloque por persona y entorno, para que el servidor no sepa cuántos son:
+
+```text
+texto = {"values": {NOMBRE: valor, …}}
+aad   = ctx("zek-v1-personal", org, proyecto, entorno, persona, version)
+sobre = sobre(mi clave pública, texto, info = "zek-v1-personal", aad)
+firma = Ed25519(yo, aad ‖ efímera ‖ cifrado)
+```
+
+La firma hace falta porque un sobre lo puede crear cualquiera que conozca la clave pública. No dependen de la clave del entorno, así que rotarla no los afecta.
+
+## Propuestas
+
+Los secretos se cifran como siempre, con la versión que tendrán si se aceptan. El motivo va aparte:
+
+```text
+Seal(EnvironmentKey, motivo, ctx("zek-v1-change-note", org, proyecto, entorno, propuesta, key_version))
+```
+
+Que haga falta otra persona lo exige el servidor, no la criptografía.
 
 ## Service Tokens
 
@@ -91,6 +114,24 @@ Seal(wrap_key, EnvironmentKey, ctx("zek-v1-token-wrap", org, proyecto, entorno, 
 ```
 
 Basta SHA-256 porque `auth_secret` son 32 bytes aleatorios: no hay diccionario que probar.
+
+### Tras una rotación
+
+Quien rota no conoce `wrap_key`, así que el token tiene también un par X25519 que sale de ella, firmado por quien lo crea:
+
+```text
+privada = HKDF(wrap_key, —, "zek-v1-token-x25519")
+firma   = Ed25519(quien crea el token, ctx("zek-v1-token-key", org, proyecto, entorno, pública, public_id))
+```
+
+Al rotar se comprueba la firma y se deja un **enlace** de la clave anterior a la nueva:
+
+```text
+k      = HKDF(X25519(efímera_privada, pública) ‖ clave anterior, efímera_pública ‖ pública, "zek-v1-token-link")
+enlace = (efímera_pública, Seal(k, clave nueva, ctx("zek-v1-token-link", org, proyecto, entorno, key_version nueva, public_id)))
+```
+
+El token sigue los enlaces de uno en uno y se detiene si falta alguno. Como `k` incluye la clave anterior, el servidor no puede fabricar un enlace hacia una clave suya. Quien tuvo esa clave **y además** controla el servidor sí podría: si temes ese caso, anula los tokens al rotar.
 
 ## Recovery Kit
 
@@ -109,4 +150,4 @@ Para recuperar la cuenta, el servidor envía un reto y el cliente firma `ctx("ze
 
 ## Rotación
 
-Rotar es crear una `EnvironmentKey` nueva con `key_version + 1`, volver a cifrar todas las versiones de todos los secretos con nonces nuevos y envolverla para quienes siguen teniendo acceso. Se envía en una sola transacción: el servidor la rechaza si falta algún secreto o alguna persona, o si algo cambió mientras tanto.
+Rotar es crear una `EnvironmentKey` nueva con `key_version + 1`, volver a cifrar todas las versiones de todos los secretos, papelera incluida, con nonces nuevos, envolverla para quienes siguen teniendo acceso y dejar un enlace para cada Service Token que se conserva. Se envía en una sola transacción: el servidor la rechaza si falta algún secreto, alguna persona o algún token, o si algo cambió mientras tanto. Las propuestas abiertas se descartan.

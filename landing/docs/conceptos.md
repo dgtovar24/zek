@@ -49,4 +49,8 @@ Una credencial para programas, no para personas. Da acceso a **un solo entorno**
 
 ## Entorno protegido
 
-Un entorno marcado para pedir confirmación: antes de cambiar o borrar algo hay que escribir su identificador. Production lo está de serie. Evita despistes; no cambia quién puede leer.
+Un entorno marcado para pedir confirmación: antes de cambiar o borrar algo hay que escribir su identificador. Production lo está de serie. Evita despistes; no cambia quién puede leer. Para que además lo revise otra persona, [exige aprobación](/docs/proyectos/#exigir-que-otra-persona-apruebe).
+
+## Valor personal
+
+Un valor que solo ves y usas tú, como la dirección de tu base de datos local. [Sustituye al del equipo](/docs/secretos/#valores-solo-para-ti) cuando ejecutas algo con tu cuenta.

@@ -4,11 +4,6 @@ description: Instala Zek en tu ordenador, crea un proyecto y ejecuta un programa
 ---
 Vas a poner Zek en marcha en tu ordenador, guardar un secreto y pasárselo a un programa. Necesitas [Docker](https://docs.docker.com/get-started/get-docker/) con Compose 2.24 o posterior, git y los puertos 80 y 443 libres.
 
-<!--if:soon-->
-> [!NOTE]
-> La primera versión todavía no está publicada. Las descargas de esta página servirán en cuanto salga.
-<!--/if-->
-
 ## 1. Arranca el servidor
 
 ```sh

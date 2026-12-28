@@ -2,11 +2,6 @@
 title: Verificar una versión
 description: Comprobar la firma de la CLI y de la imagen, y ver de qué están hechas.
 ---
-<!--if:soon-->
-> [!NOTE]
-> La primera versión todavía no está publicada. Estas comprobaciones servirán en cuanto salga.
-<!--/if-->
-
 Cada versión la compila y la firma GitHub Actions a partir de su etiqueta, después de pasar todas las pruebas. No hay una clave privada que alguien pueda robar: [Sigstore](https://www.sigstore.dev/) certifica que la firma viene de ese flujo del repositorio de Zek.
 
 Necesitas [cosign](https://docs.sigstore.dev/cosign/system_config/installation/) 3.
@@ -23,32 +18,36 @@ cosign verify-blob SHA256SUMS \
 sha256sum --check --ignore-missing SHA256SUMS
 ```
 
+La [app de escritorio](/docs/escritorio/) (`zek_desktop_…`) y el archivo `zek_kubernetes.yaml` del [operador](/docs/kubernetes/) se comprueban igual: están en el mismo `SHA256SUMS`.
+
 ## Imagen
 
 ```sh
-cosign verify ghcr.io/dgtovar24/zek:1.0.0 \
+cosign verify ghcr.io/dgtovar24/zek:1.1.0 \
   --certificate-identity-regexp '^https://github\.com/dgtovar24/zek/\.github/workflows/release\.yml@refs/tags/v' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
-Para usarla en lugar de construirla, añade `ZEK_IMAGE=ghcr.io/dgtovar24/zek:1.0.0@sha256:…` a `deploy/.env`, con el resumen que muestra `cosign`, y arranca con `docker compose up -d --no-build`. Fijar el resumen impide que alguien cambie la imagen bajo la misma etiqueta.
+Para usarla en lugar de construirla, añade `ZEK_IMAGE=ghcr.io/dgtovar24/zek:1.1.0@sha256:…` a `deploy/.env`, con el resumen que muestra `cosign`, y arranca con `docker compose up -d --no-build`. Fijar el resumen impide que alguien cambie la imagen bajo la misma etiqueta.
+
+La del operador de Kubernetes se comprueba igual, con `ghcr.io/dgtovar24/zek-operator:1.1.0`.
 
 ## Componentes
 
-Cada versión incluye las listas de componentes en formato CycloneDX: `zek_image.cdx.json`, `zek_cli.cdx.json` y `zek_web.cdx.json`. La de la imagen va además firmada junto a ella:
+Cada versión incluye las listas de componentes en formato CycloneDX: `zek_image.cdx.json`, `zek_operator.cdx.json`, `zek_cli.cdx.json`, `zek_web.cdx.json` y `zek_desktop.cdx.json`. La de la imagen va además firmada junto a ella:
 
 ```sh
-cosign verify-attestation ghcr.io/dgtovar24/zek:1.0.0 --type cyclonedx \
+cosign verify-attestation ghcr.io/dgtovar24/zek:1.1.0 --type cyclonedx \
   --certificate-identity-regexp '^https://github\.com/dgtovar24/zek/\.github/workflows/release\.yml@refs/tags/v' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
 ## Repetir la compilación
 
-Los paquetes de la CLI son reproducibles: con el mismo commit, la misma versión de Go y GNU tar salen iguales byte a byte.
+Los paquetes de la CLI son reproducibles, los de la app de escritorio no: con el mismo commit, la misma versión de Go y GNU tar salen iguales byte a byte.
 
 ```sh
-git checkout v1.0.0
-cli/release.sh 1.0.0
+git checkout v1.1.0
+cli/release.sh 1.1.0
 cat release/SHA256SUMS
 ```

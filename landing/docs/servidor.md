@@ -2,11 +2,6 @@
 title: Instalar el servidor
 description: Pon Zek en un servidor con Docker, con tu dominio y HTTPS.
 ---
-<!--if:soon-->
-> [!NOTE]
-> El código todavía no es público. Estas órdenes servirán en cuanto salga la primera versión.
-<!--/if-->
-
 ## Qué necesitas
 
 - Un equipo con Docker y Compose 2.24 o posterior.

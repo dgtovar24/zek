@@ -49,12 +49,13 @@ Crea `.zek.json` en la carpeta actual. Pregunta lo que no indiques.
 ### zek run
 
 ```text
-zek run [-e ENTORNO] [-q] -- PROGRAMA [ARGUMENTOS]
+zek run [-e ENTORNO] [--no-personal] [-q] -- PROGRAMA [ARGUMENTOS]
 ```
 
 | Opción | Qué hace |
 | --- | --- |
 | `-e`, `--env` | Entorno. Por defecto, el de `.zek.json` |
+| `--no-personal` | Usa solo los valores del equipo |
 | `-q`, `--quiet` | No muestra de dónde salen los secretos |
 
 El programa no hereda `ZEK_TOKEN`, `ZEK_TOKEN_FILE` ni `ZEK_KEYRING_PASSPHRASE`.
@@ -65,30 +66,42 @@ Todas admiten `-e`, `--env`.
 
 | Orden | Qué hace | Opciones |
 | --- | --- | --- |
-| `zek secrets list` | Nombre, versión, fecha y autor. Sin valores | |
-| `zek secrets get NOMBRE` | Escribe el valor en la salida estándar | |
-| `zek secrets set NOMBRE` | Crea o cambia. Pide el valor o lo lee de la entrada estándar | `--confirm` |
-| `zek secrets delete NOMBRE…` | Borra con todo su historial. También `rm` | `-y`, `--confirm` |
+| `zek secrets list` | Nombre, versión, fecha, autor, renovación y si tienes un valor personal. Sin valores | |
+| `zek secrets get NOMBRE` | Escribe el valor en la salida estándar | `--personal`, `--raw` |
+| `zek secrets set NOMBRE` | Crea o cambia. Pide el valor o lo lee de la entrada estándar | `--personal`, `--renew-at`, `-m`, `--confirm` |
+| `zek secrets delete NOMBRE…` | Envía a la papelera. También `rm` | `--personal`, `-m`, `-y`, `--confirm` |
+| `zek secrets trash` | Lo que hay en la papelera y cuándo desaparece | |
+| `zek secrets restore NOMBRE…` | Lo recupera, con su historial | `-m`, `--confirm` |
+
+| Opción | Qué hace |
+| --- | --- |
+| `--personal` | En `get`, usa tu valor si lo tienes. En `set` y `delete`, cambia solo el tuyo, que no pasa por la papelera |
+| `--raw` | Muestra el valor sin resolver las [referencias](/docs/secretos/#usar-un-secreto-dentro-de-otro) |
+| `--renew-at AAAA-MM-DD` | Fecha de renovación. Con `""`, la quita |
+| `-m`, `--message` | Motivo, si el entorno [exige aprobación](/docs/proyectos/#exigir-que-otra-persona-apruebe) |
+| `-y`, `--yes` | No pide confirmación |
+| `--confirm` | Nombre del entorno protegido, para no preguntar |
 
 ### zek push
 
 ```text
-zek push [ARCHIVO] [-e ENTORNO] [--keep-existing] [--prune] [-y] [--confirm ENTORNO]
+zek push [ARCHIVO] [-e ENTORNO] [--keep-existing] [--prune] [-m MOTIVO] [-y] [--confirm ENTORNO]
 ```
 
-Sube un `.env`. Sin archivo usa `.env`; con `-`, la entrada estándar.
+Sube un `.env`. Sin archivo usa `.env`; con `-`, la entrada estándar. Un secreto hecho con referencias se deja como está si el archivo trae el mismo resultado.
 
 | Opción | Qué hace |
 | --- | --- |
 | `--keep-existing` | Solo añade las claves que faltan |
-| `--prune` | Borra del entorno las que no están en el archivo |
+| `--prune` | Envía a la papelera las que no están en el archivo |
+| `-m`, `--message` | Motivo, si el entorno exige aprobación |
 | `-y`, `--yes` | No pide confirmación |
 | `--confirm` | Nombre del entorno protegido, para no preguntar |
 
 ### zek pull
 
 ```text
-zek pull [-e ENTORNO] [--format env|json] [-o ARCHIVO] [--force]
+zek pull [-e ENTORNO] [--format env|json] [-o ARCHIVO] [--force] [--personal] [--raw]
 ```
 
 | Opción | Qué hace |
@@ -96,6 +109,47 @@ zek pull [-e ENTORNO] [--format env|json] [-o ARCHIVO] [--force]
 | `--format` | `env`, de serie, o `json` |
 | `-o`, `--output` | Archivo de destino, con permisos `0600`. Por defecto, la salida estándar |
 | `--force` | Reemplaza el archivo si existe |
+| `--personal` | Incluye tus valores personales |
+| `--raw` | No resuelve las referencias a otros secretos |
+
+## Revisar
+
+### zek diff
+
+```text
+zek diff ENTORNO_A ENTORNO_B [--exit-code]
+```
+
+Qué secretos faltan en cada entorno y cuáles tienen otro valor, sin mostrarlos. No resuelve referencias ni tiene en cuenta los valores personales. Con `--exit-code`, termina con el código 1 si hay diferencias.
+
+### zek scan
+
+```text
+zek scan [ARCHIVO O CARPETA…] [--all] [--install-hook]
+```
+
+Busca los valores de tus secretos en lo que has preparado con `git add`, o en los archivos que indiques. Termina con el código 1 si encuentra alguno.
+
+| Opción | Qué hace |
+| --- | --- |
+| `--all` | Todos los archivos del repositorio |
+| `--install-hook` | Lo ejecuta antes de cada commit de este repositorio |
+| `--hook` | La que usa ese enlace: si no puede revisar, avisa y deja seguir |
+
+## Agentes de IA
+
+### zek mcp
+
+```text
+zek mcp [--dir CARPETA] [-e ENTORNO]…
+```
+
+Servidor MCP que enseña a un agente los nombres de los secretos, nunca los valores. Lo arranca el agente, no tú. Mira [agentes de IA](/docs/mcp/).
+
+| Opción | Qué hace |
+| --- | --- |
+| `--dir` | Carpeta del proyecto. Por defecto, la actual |
+| `-e`, `--env` | Entorno que puede ver. Se puede repetir. Por defecto, todos los tuyos |
 
 ## Opciones comunes
 
@@ -125,7 +179,7 @@ Para saber a qué servidor ir, `zek` mira primero `ZEK_SERVER`, después `.zek.j
 | Código | Significado |
 | --- | --- |
 | 0 | Todo bien |
-| 1 | Error de `zek`. El motivo sale por la salida de errores |
+| 1 | Error de `zek`. El motivo sale por la salida de errores. También si `zek scan` encuentra algo o `zek diff --exit-code` ve diferencias |
 | 126 | `zek run`: el programa existe, pero no se puede ejecutar |
 | 127 | `zek run`: el programa no existe |
 | 128 + N | `zek run`: al programa lo terminó la señal N |

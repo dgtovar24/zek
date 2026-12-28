@@ -5,8 +5,8 @@ import { Marked } from 'marked';
 
 export const sections = [
   ['Empezar', ['index', 'inicio-rapido', 'conceptos']],
-  ['La web', ['secretos', 'proyectos', 'equipo', 'cuenta', 'organizacion']],
-  ['Terminal y CI/CD', ['cli', 'cli-referencia', 'ci-cd']],
+  ['La web y la app', ['secretos', 'proyectos', 'equipo', 'cuenta', 'organizacion', 'escritorio']],
+  ['Terminal, CI/CD y agentes', ['cli', 'cli-referencia', 'ci-cd', 'kubernetes', 'mcp']],
   ['Tu servidor', ['servidor', 'operacion', 'verificar', 'problemas']],
   ['Seguridad y API', ['seguridad', 'criptografia', 'api']],
 ];

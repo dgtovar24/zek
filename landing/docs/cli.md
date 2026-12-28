@@ -6,11 +6,6 @@ description: Instalar zek, vincular una carpeta y ejecutar programas con sus sec
 
 ## Instalar
 
-<!--if:soon-->
-> [!NOTE]
-> La primera versión todavía no está publicada. Estas órdenes servirán en cuanto salga.
-<!--/if-->
-
 **macOS y Linux:**
 
 ```sh
@@ -100,10 +95,50 @@ zek secrets list                       # solo los nombres
 zek secrets get STRIPE_KEY             # el valor
 zek secrets set STRIPE_KEY             # pide el valor sin mostrarlo
 zek secrets set TLS_CERT < cert.pem    # o lo lee de un archivo
-zek secrets delete CLAVE_VIEJA         # borra también su historial
+zek secrets delete CLAVE_VIEJA         # a la papelera, 30 días
+zek secrets restore CLAVE_VIEJA        # la recupera
 ```
 
 El valor nunca va en la línea de órdenes, porque quedaría en el historial de la terminal.
+
+### Un valor solo para ti
+
+```sh
+zek secrets set DATABASE_URL --personal
+```
+
+`zek run` usará el tuyo en lugar del del equipo, y te dirá cuáles ha cambiado. Para ignorarlos una vez, `zek run --no-personal`. `get` y `pull` no los incluyen salvo que añadas `--personal`, para que no compartas el tuyo por error. [Más detalles](/docs/secretos/#valores-solo-para-ti).
+
+### Si el entorno exige aprobación
+
+Las órdenes que cambian secretos envían una [propuesta](/docs/proyectos/#exigir-que-otra-persona-apruebe) en lugar de guardar. Añade el motivo con `-m`. Se aprueba en la web.
+
+```sh
+zek secrets set STRIPE_KEY --env prod -m "Clave nueva de la cuenta de pagos"
+```
+
+## Comparar entornos
+
+```sh
+zek diff staging prod
+```
+
+Dice qué falta en cada uno y qué valores son distintos, sin enseñarlos. Con `--exit-code` termina con error si hay diferencias, para usarlo en un script.
+
+## Que ningún secreto acabe en git
+
+```sh
+zek scan                   # lo que has añadido con git add
+zek scan --all             # todos los archivos del repositorio
+zek scan --install-hook    # lo revisa antes de cada commit
+```
+
+Busca los valores de tus secretos en el código y dice en qué archivo y línea están, nunca cuánto valen. También los reconoce en base64, codificados para una URL o escapados en JSON. Todo ocurre en tu equipo.
+
+Solo mira los entornos que puedes leer. No busca valores de menos de 8 caracteres, palabras corrientes, direcciones sin credenciales ni los secretos con la etiqueta `público`.
+
+> [!NOTE]
+> Es una red de seguridad, no una garantía. Si no hay conexión, avisa y deja seguir el commit, y `git commit --no-verify` se la salta.
 
 ## Subir y descargar un .env
 
@@ -114,7 +149,7 @@ zek push .env --env dev
 Enseña qué se va a crear y qué va a cambiar, y pregunta antes de guardar. Por defecto actualiza las claves que ya existen y no borra ninguna:
 
 - `--keep-existing` solo añade las que faltan.
-- `--prune` borra del entorno las que no están en el archivo.
+- `--prune` envía a la papelera las que no están en el archivo.
 
 Para el camino contrario:
 
@@ -155,10 +190,10 @@ abc
 ```
 
 - Entre comillas dobles, `\n` es un salto de línea y `\"` una comilla. Entre comillas simples no se interpreta nada.
-- **No se sustituyen variables.** `URL=$HOST/api` se guarda tal cual, porque el resultado dependería del equipo.
+- **No se sustituyen variables.** `URL=$HOST/api` se guarda tal cual, porque el resultado dependería del equipo. Para componer un valor con otro secreto usa `${{NOMBRE}}`, que [resuelve Zek](/docs/secretos/#usar-un-secreto-dentro-de-otro).
 - Si una clave se repite, vale la última.
 - Si `zek push` no entiende una línea, dice cuál y no sube nada.
 
 ## Límites
 
-La CLI no gestiona miembros, entornos ni Service Tokens: eso se hace en la web. Tampoco puede usar passkeys.
+La CLI no gestiona miembros, entornos ni Service Tokens, ni aprueba propuestas: eso se hace en la web. Tampoco puede usar passkeys.

@@ -13,12 +13,13 @@ Pulsa **Nuevo secreto** y rellena:
 | Campo | Detalles |
 | --- | --- |
 | Clave | Mayúsculas, números y guiones bajos, sin empezar por un número: `DATABASE_URL`. Hasta 256 caracteres |
-| Valor | Hasta 200 KB. Admite varias líneas, como un certificado |
+| Valor | Hasta 200 KB. Admite varias líneas, como un certificado, y [otros secretos](#usar-un-secreto-dentro-de-otro) del entorno |
 | Entornos donde aplicarlo | Puedes guardar el mismo valor en varios a la vez |
 | Etiquetas | Para agrupar y filtrar. Hasta 20 |
 | Comentario | Una nota para el equipo |
+| Renovar antes del | Opcional. Zek [avisa](#fecha-de-renovación) dos semanas antes |
 
-La clave, el valor, las etiquetas y el comentario se cifran juntos. El servidor no conoce ninguno.
+La clave, el valor, las etiquetas, el comentario y la fecha se cifran juntos. El servidor no conoce ninguno.
 
 ## Importar un .env
 
@@ -32,6 +33,37 @@ Antes de guardar ves qué claves son nuevas y cuáles cambian, y eliges si **sob
 - Lo copiado se borra del portapapeles a los 30 segundos. Puedes cambiarlo en [tu cuenta](/docs/cuenta/#preferencias-de-seguridad).
 - **Filtrar por nombre o etiqueta** busca en el entorno abierto.
 - `Ctrl K`, o `⌘ K` en Mac, busca en todos los proyectos. Las claves aparecen cuando ya has abierto su entorno, porque hasta entonces están cifradas. Los valores no se buscan.
+
+## Valores solo para ti
+
+Quizá necesitas otra `DATABASE_URL` en tu equipo, sin cambiar la de los demás. Abre el secreto y pulsa **Poner un valor mío**. En **Más opciones > Mis valores personales** los ves todos y puedes añadir claves que solo uses tú.
+
+- Sustituyen a los del equipo en `zek run`, cuando lo ejecutas con tu cuenta. Los Service Tokens no los usan nunca.
+- Van cifrados para ti: nadie más puede leerlos, tampoco quien administra. El servidor solo sabe que tienes alguno.
+- Al quitarlos no pasan por la papelera. También se borran si sales del proyecto.
+- Si pierdes tus claves, los pierdes. La [recuperación por quórum](/docs/organizacion/#recuperación-por-quórum) no los cubre.
+
+## Usar un secreto dentro de otro
+
+Escribe `${{NOMBRE}}` dentro de un valor y se sustituirá por el de ese secreto. Así la contraseña está en un solo sitio:
+
+```text
+DB_PASSWORD   = s3cr3t0
+DATABASE_URL  = postgres://app:${{DB_PASSWORD}}@db:5432/tienda
+```
+
+![Un secreto con una referencia y su resultado](/img/docs/referencia.webp)
+
+- Solo funciona entre secretos del **mismo entorno**.
+- Quien recibe el valor lo recibe completo: `zek run`, `zek pull`, la exportación y el botón de copiar.
+- Si una referencia no existe o da vueltas sobre sí misma, la web muestra **Referencia rota** y `zek run` no arranca el programa.
+- Para escribir el texto tal cual, sin sustituir, usa `$${{NOMBRE}}`.
+
+## Fecha de renovación
+
+Si un secreto caduca, pon la fecha en **Renovar antes del**. Desde dos semanas antes aparece marcado en la lista y en tus avisos.
+
+La fecha va cifrada, así que el servidor no puede avisar por su cuenta: la web solo cuenta los entornos que has abierto en esa sesión. Al cambiar el valor, acuérdate de poner la fecha nueva.
 
 ## Historial y restaurar
 
@@ -47,8 +79,12 @@ Marca varios secretos y aparece una barra con tres acciones: **copiar a otro ent
 
 ## Eliminar
 
-> [!WARNING]
-> Eliminar un secreto borra también su historial. No se puede deshacer.
+Un secreto eliminado pasa a la **papelera** con su historial y los programas dejan de recibirlo. A los 30 días desaparece.
+
+En **Más opciones > Papelera**, quien puede escribir en el entorno puede **restaurarlo**. Si ya hay otro con el mismo nombre, antes hay que eliminarlo o cambiarle el nombre.
+
+> [!NOTE]
+> Quien puede leer el entorno puede ver también su papelera. Si un secreto no debe seguir ahí, un Admin puede **borrarlo para siempre**. Aun así seguirá en las copias de seguridad anteriores: si se ha filtrado, cámbialo en su origen.
 
 ## Exportar
 
