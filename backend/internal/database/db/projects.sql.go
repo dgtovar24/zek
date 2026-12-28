@@ -37,18 +37,19 @@ func (q *Queries) AddProjectMember(ctx context.Context, arg AddProjectMemberPara
 }
 
 const createEnvironment = `-- name: CreateEnvironment :exec
-INSERT INTO environments (id, org_id, project_id, name, slug, protected, position)
-VALUES ($1, $2, $3, $4, $5, $6,
+INSERT INTO environments (id, org_id, project_id, name, slug, protected, require_approval, position)
+VALUES ($1, $2, $3, $4, $5, $6, $7,
     (SELECT coalesce(max(x.position), 0) + 1 FROM environments x WHERE x.project_id = $3))
 `
 
 type CreateEnvironmentParams struct {
-	ID        uuid.UUID
-	OrgID     uuid.UUID
-	ProjectID uuid.UUID
-	Name      string
-	Slug      string
-	Protected bool
+	ID              uuid.UUID
+	OrgID           uuid.UUID
+	ProjectID       uuid.UUID
+	Name            string
+	Slug            string
+	Protected       bool
+	RequireApproval bool
 }
 
 func (q *Queries) CreateEnvironment(ctx context.Context, arg CreateEnvironmentParams) error {
@@ -59,6 +60,7 @@ func (q *Queries) CreateEnvironment(ctx context.Context, arg CreateEnvironmentPa
 		arg.Name,
 		arg.Slug,
 		arg.Protected,
+		arg.RequireApproval,
 	)
 	return err
 }
@@ -199,7 +201,7 @@ func (q *Queries) GetEnvPermission(ctx context.Context, arg GetEnvPermissionPara
 }
 
 const getEnvironment = `-- name: GetEnvironment :one
-SELECT id, org_id, project_id, name, slug, protected, key_version, rotation_required, position, created_at FROM environments WHERE org_id = $1 AND project_id = $2 AND id = $3
+SELECT id, org_id, project_id, name, slug, protected, key_version, rotation_required, position, created_at, require_approval FROM environments WHERE org_id = $1 AND project_id = $2 AND id = $3
 `
 
 type GetEnvironmentParams struct {
@@ -222,6 +224,7 @@ func (q *Queries) GetEnvironment(ctx context.Context, arg GetEnvironmentParams) 
 		&i.RotationRequired,
 		&i.Position,
 		&i.CreatedAt,
+		&i.RequireApproval,
 	)
 	return i, err
 }
@@ -424,7 +427,8 @@ func (q *Queries) ListEnvWrapUsers(ctx context.Context, arg ListEnvWrapUsersPara
 }
 
 const listEnvironments = `-- name: ListEnvironments :many
-SELECT e.id, e.org_id, e.project_id, e.name, e.slug, e.protected, e.key_version, e.rotation_required, e.position, e.created_at, (SELECT count(*) FROM secrets s WHERE s.environment_id = e.id) AS secrets
+SELECT e.id, e.org_id, e.project_id, e.name, e.slug, e.protected, e.key_version, e.rotation_required, e.position, e.created_at, e.require_approval, (SELECT count(*) FROM secrets s WHERE s.environment_id = e.id AND s.deleted_at IS NULL) AS secrets,
+    (SELECT count(*) FROM change_requests c WHERE c.environment_id = e.id) AS changes
 FROM environments e WHERE e.org_id = $1 AND e.project_id = $2 ORDER BY e.position
 `
 
@@ -444,7 +448,9 @@ type ListEnvironmentsRow struct {
 	RotationRequired bool
 	Position         int32
 	CreatedAt        time.Time
+	RequireApproval  bool
 	Secrets          int64
+	Changes          int64
 }
 
 func (q *Queries) ListEnvironments(ctx context.Context, arg ListEnvironmentsParams) ([]ListEnvironmentsRow, error) {
@@ -467,7 +473,9 @@ func (q *Queries) ListEnvironments(ctx context.Context, arg ListEnvironmentsPara
 			&i.RotationRequired,
 			&i.Position,
 			&i.CreatedAt,
+			&i.RequireApproval,
 			&i.Secrets,
+			&i.Changes,
 		); err != nil {
 			return nil, err
 		}
@@ -534,14 +542,16 @@ const listProjects = `-- name: ListProjects :many
 SELECT p.id, p.name, p.description, p.created_at, p.updated_at, pm.role,
     (SELECT count(*) FROM environments e WHERE e.project_id = p.id AND ($1::boolean OR pm.role = 'admin'
         OR EXISTS (SELECT 1 FROM environment_permissions ep WHERE ep.environment_id = e.id AND ep.user_id = $2))) AS environments,
-    (SELECT count(*) FROM secrets s WHERE s.project_id = p.id AND ($1::boolean OR pm.role = 'admin'
+    (SELECT count(*) FROM secrets s WHERE s.project_id = p.id AND s.deleted_at IS NULL AND ($1::boolean OR pm.role = 'admin'
         OR EXISTS (SELECT 1 FROM environment_permissions ep WHERE ep.environment_id = s.environment_id AND ep.user_id = $2))) AS secrets,
     (SELECT count(*) FROM project_members x WHERE x.project_id = p.id) AS members,
     (SELECT count(*) FROM environments e JOIN project_members x ON x.project_id = e.project_id
         LEFT JOIN environment_permissions ep ON ep.environment_id = e.id AND ep.user_id = x.user_id
         LEFT JOIN environment_key_wraps w ON w.environment_id = e.id AND w.user_id = x.user_id
         WHERE e.project_id = p.id AND (x.role = 'admin' OR ep.user_id IS NOT NULL) AND w.user_id IS NULL) AS pending_keys,
-    (SELECT count(*) FROM environments e WHERE e.project_id = p.id AND e.rotation_required) AS rotations
+    (SELECT count(*) FROM environments e WHERE e.project_id = p.id AND e.rotation_required) AS rotations,
+    (SELECT count(*) FROM change_requests c WHERE c.project_id = p.id AND c.proposed_by <> $2 AND ($1::boolean OR pm.role = 'admin'
+        OR (pm.role = 'developer' AND EXISTS (SELECT 1 FROM environment_permissions ep WHERE ep.environment_id = c.environment_id AND ep.user_id = $2 AND ep.can_write)))) AS changes
 FROM projects p LEFT JOIN project_members pm ON pm.project_id = p.id AND pm.user_id = $2
 WHERE p.org_id = $3 AND (pm.user_id IS NOT NULL OR $1::boolean)
 ORDER BY p.updated_at DESC
@@ -565,6 +575,7 @@ type ListProjectsRow struct {
 	Members      int64
 	PendingKeys  int64
 	Rotations    int64
+	Changes      int64
 }
 
 // Los administradores de la organización ven todos; el resto, solo los suyos, y
@@ -590,6 +601,7 @@ func (q *Queries) ListProjects(ctx context.Context, arg ListProjectsParams) ([]L
 			&i.Members,
 			&i.PendingKeys,
 			&i.Rotations,
+			&i.Changes,
 		); err != nil {
 			return nil, err
 		}
@@ -646,7 +658,7 @@ func (q *Queries) ListWraps(ctx context.Context, arg ListWrapsParams) ([]ListWra
 }
 
 const lockEnvironment = `-- name: LockEnvironment :one
-SELECT id, org_id, project_id, name, slug, protected, key_version, rotation_required, position, created_at FROM environments WHERE org_id = $1 AND project_id = $2 AND id = $3 FOR UPDATE
+SELECT id, org_id, project_id, name, slug, protected, key_version, rotation_required, position, created_at, require_approval FROM environments WHERE org_id = $1 AND project_id = $2 AND id = $3 FOR UPDATE
 `
 
 type LockEnvironmentParams struct {
@@ -669,12 +681,13 @@ func (q *Queries) LockEnvironment(ctx context.Context, arg LockEnvironmentParams
 		&i.RotationRequired,
 		&i.Position,
 		&i.CreatedAt,
+		&i.RequireApproval,
 	)
 	return i, err
 }
 
 const lockEnvironmentShared = `-- name: LockEnvironmentShared :one
-SELECT id, org_id, project_id, name, slug, protected, key_version, rotation_required, position, created_at FROM environments WHERE org_id = $1 AND project_id = $2 AND id = $3 FOR SHARE
+SELECT id, org_id, project_id, name, slug, protected, key_version, rotation_required, position, created_at, require_approval FROM environments WHERE org_id = $1 AND project_id = $2 AND id = $3 FOR SHARE
 `
 
 type LockEnvironmentSharedParams struct {
@@ -697,6 +710,7 @@ func (q *Queries) LockEnvironmentShared(ctx context.Context, arg LockEnvironment
 		&i.RotationRequired,
 		&i.Position,
 		&i.CreatedAt,
+		&i.RequireApproval,
 	)
 	return i, err
 }
@@ -827,15 +841,16 @@ func (q *Queries) TouchProject(ctx context.Context, arg TouchProjectParams) erro
 }
 
 const updateEnvironment = `-- name: UpdateEnvironment :exec
-UPDATE environments SET name = $1, slug = $2, protected = $3 WHERE org_id = $4 AND id = $5
+UPDATE environments SET name = $1, slug = $2, protected = $3, require_approval = $4 WHERE org_id = $5 AND id = $6
 `
 
 type UpdateEnvironmentParams struct {
-	Name      string
-	Slug      string
-	Protected bool
-	OrgID     uuid.UUID
-	ID        uuid.UUID
+	Name            string
+	Slug            string
+	Protected       bool
+	RequireApproval bool
+	OrgID           uuid.UUID
+	ID              uuid.UUID
 }
 
 func (q *Queries) UpdateEnvironment(ctx context.Context, arg UpdateEnvironmentParams) error {
@@ -843,6 +858,7 @@ func (q *Queries) UpdateEnvironment(ctx context.Context, arg UpdateEnvironmentPa
 		arg.Name,
 		arg.Slug,
 		arg.Protected,
+		arg.RequireApproval,
 		arg.OrgID,
 		arg.ID,
 	)

@@ -41,6 +41,25 @@ type Rotation struct {
 	Secrets       []ReencryptedSecret `json:"secrets"`
 	Wraps         []Wrap              `json:"wraps"`
 	Recovery      *RecoveryWrap       `json:"recovery_wrap"`
+	Tokens        []TokenLink         `json:"tokens"`
+	RevokeTokens  []uuid.UUID         `json:"revoke_tokens"`
+}
+
+// TokenLink lleva un Service Token de la clave anterior a la nueva.
+type TokenLink struct {
+	ID           uuid.UUID `json:"id"`
+	EphemeralKey []byte    `json:"ephemeral_key"`
+	Ciphertext   []byte    `json:"ciphertext"`
+}
+
+// TokenKeyMessage es lo que firma quien crea un token para responder de su
+// clave pública: sin esa firma, el servidor podría poner la suya.
+func TokenKeyMessage(org, project, env uuid.UUID, public []byte, publicID string) []byte {
+	b := []byte("zek-v1-token-key\x00")
+	for _, id := range []uuid.UUID{org, project, env} {
+		b = append(b, id[:]...)
+	}
+	return append(append(b, public...), publicID...)
 }
 
 // WrapAAD es el contexto autenticado de una clave envuelta.
@@ -100,8 +119,9 @@ func StoreRecoveryWrap(ctx context.Context, q *db.Queries, org, project, env uui
 
 // Rotate sustituye la clave de un entorno de forma atómica: exige que vengan
 // re-cifradas todas las versiones de todos los secretos y envuelta la clave
-// para exactamente quienes la conservan. Devuelve los Service Tokens anulados,
-// que no pueden re-envolverse porque el servidor nunca vio su wrap_key.
+// para exactamente quienes la conservan. Cada Service Token vivo debe venir con
+// su enlace o en la lista de los que se anulan; los que creó alguien que pierde
+// el acceso se anulan siempre. Devuelve los nombres de los anulados.
 func Rotate(ctx context.Context, q *db.Queries, a *Access, r Rotation, removed ...uuid.UUID) ([]string, error) {
 	env, err := q.LockEnvironment(ctx, db.LockEnvironmentParams{OrgID: a.OrgID, ProjectID: a.ProjectID, ID: r.EnvironmentID})
 	if database.IsNotFound(err) {
@@ -176,7 +196,45 @@ func Rotate(ctx context.Context, q *db.Queries, a *Access, r Rotation, removed .
 	if err := q.SetKeyVersion(ctx, db.SetKeyVersionParams{KeyVersion: r.KeyVersion, OrgID: a.OrgID, ID: env.ID}); err != nil {
 		return nil, err
 	}
-	return q.RevokeEnvTokens(ctx, db.RevokeEnvTokensParams{OrgID: a.OrgID, EnvironmentID: env.ID})
+	return rotateTokens(ctx, q, a, r, removed)
+}
+
+func rotateTokens(ctx context.Context, q *db.Queries, a *Access, r Rotation, removed []uuid.UUID) ([]string, error) {
+	revoked := []string{}
+	for _, u := range removed {
+		names, err := q.RevokeTokensOf(ctx, db.RevokeTokensOfParams{OrgID: a.OrgID, UserID: u, EnvironmentID: &r.EnvironmentID})
+		if err != nil {
+			return nil, err
+		}
+		revoked = append(revoked, names...)
+	}
+	names, err := q.RevokeTokens(ctx, db.RevokeTokensParams{OrgID: a.OrgID, EnvironmentID: r.EnvironmentID, Ids: r.RevokeTokens})
+	if err != nil {
+		return nil, err
+	}
+	revoked = append(revoked, names...)
+
+	links := map[uuid.UUID]TokenLink{}
+	for _, l := range r.Tokens {
+		if len(l.EphemeralKey) != 32 || len(l.Ciphertext) != 60 {
+			return nil, Invalid("El enlace de un Service Token no tiene el formato esperado.")
+		}
+		links[l.ID] = l
+	}
+	alive, err := q.ListRotatableTokens(ctx, db.ListRotatableTokensParams{OrgID: a.OrgID, EnvironmentID: r.EnvironmentID})
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range alive {
+		l, ok := links[t.ID]
+		if !ok || t.EncPublicKey == nil {
+			return nil, ErrStale // se creó mientras tanto: nadie debe quedarse sin token sin saberlo
+		}
+		if err := q.AddTokenLink(ctx, db.AddTokenLinkParams{OrgID: a.OrgID, TokenID: t.ID, KeyVersion: r.KeyVersion, EphemeralKey: l.EphemeralKey, Ciphertext: l.Ciphertext}); err != nil {
+			return nil, err
+		}
+	}
+	return revoked, nil
 }
 
 // CheckCiphertext valida nonce (12) + tag (16) y el tamaño máximo.

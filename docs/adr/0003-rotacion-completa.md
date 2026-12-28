@@ -9,5 +9,5 @@
 - Nunca hay dos claves vigentes ni un entorno a medias.
 - El tamaño está limitado a 64 MiB por petición. Para un entorno normal sobra. Uno enorme habría que dividirlo.
 - Si alguien guarda un secreto mientras tanto, la rotación se rechaza y se repite.
-- Los Service Tokens se anulan. Volver a envolver la clave para ellos exigiría conocer su última parte, que solo tiene quien los usa.
+- Los Service Tokens se anulaban. Lo cambió el [ADR 0011](0011-tokens-que-sobreviven.md).
 - Rotar la clave no cambia los secretos. Zek enseña la lista de los que esa persona pudo leer para cambiarlos en su origen.

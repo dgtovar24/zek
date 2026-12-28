@@ -19,6 +19,7 @@ var (
 	ErrForbidden    = &Error{http.StatusForbidden, "forbidden", "No tienes permiso para hacer esto."}
 	ErrNotFound     = &Error{http.StatusNotFound, "not_found", "No existe o no tienes acceso."}
 	ErrKeyPending   = &Error{http.StatusForbidden, "key_pending", "Un administrador debe aprobar tu clave para este entorno."}
+	ErrApproval     = &Error{http.StatusConflict, "approval_required", "Este entorno exige que otra persona apruebe los cambios."}
 	ErrStale        = &Error{http.StatusConflict, "stale", "Alguien cambió estos datos mientras trabajabas. Recarga y vuelve a intentarlo."}
 )
 

@@ -39,6 +39,20 @@ type AuditLog struct {
 	Hash     []byte
 }
 
+type ChangeRequest struct {
+	ID            uuid.UUID
+	OrgID         uuid.UUID
+	ProjectID     uuid.UUID
+	EnvironmentID uuid.UUID
+	KeyVersion    int32
+	// Motivo, cifrado con la clave del entorno
+	Note         []byte
+	Batch        []byte
+	ProposedBy   uuid.UUID
+	ProposedName string
+	CreatedAt    time.Time
+}
+
 type Environment struct {
 	ID               uuid.UUID
 	OrgID            uuid.UUID
@@ -50,6 +64,7 @@ type Environment struct {
 	RotationRequired bool
 	Position         int32
 	CreatedAt        time.Time
+	RequireApproval  bool
 }
 
 type EnvironmentKeyWrap struct {
@@ -162,6 +177,18 @@ type Organization struct {
 	CreatedAt         time.Time
 }
 
+type PersonalValue struct {
+	OrgID         uuid.UUID
+	ProjectID     uuid.UUID
+	EnvironmentID uuid.UUID
+	UserID        uuid.UUID
+	Version       int32
+	EphemeralKey  []byte
+	Ciphertext    []byte
+	Signature     []byte
+	UpdatedAt     time.Time
+}
+
 type Project struct {
 	ID          uuid.UUID
 	OrgID       uuid.UUID
@@ -188,6 +215,8 @@ type Secret struct {
 	CurrentVersion int32
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
+	DeletedAt      *time.Time
+	DeletedByName  *string
 }
 
 type SecretVersion struct {
@@ -212,13 +241,26 @@ type ServiceToken struct {
 	CanWrite      bool
 	AuthHash      []byte
 	WrappedKey    []byte
-	KeyVersion    int32
-	IpAllowlist   []netip.Prefix
-	CreatedBy     *uuid.UUID
-	CreatedAt     time.Time
-	ExpiresAt     time.Time
-	LastUsedAt    *time.Time
-	RevokedAt     *time.Time
+	// Versión de la clave que abre wrapped_key: la de cuando se creó el token
+	KeyVersion  int32
+	IpAllowlist []netip.Prefix
+	CreatedBy   *uuid.UUID
+	CreatedAt   time.Time
+	ExpiresAt   time.Time
+	LastUsedAt  *time.Time
+	RevokedAt   *time.Time
+	// Clave X25519 del token, firmada por quien lo creó. Sin ella, rotar lo anula
+	EncPublicKey []byte
+	KeySignature []byte
+}
+
+type ServiceTokenLink struct {
+	OrgID        uuid.UUID
+	TokenID      uuid.UUID
+	KeyVersion   int32
+	EphemeralKey []byte
+	Ciphertext   []byte
+	CreatedAt    time.Time
 }
 
 type TotpBackupCode struct {

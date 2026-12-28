@@ -1,0 +1,12 @@
+{
+  "comment": "Casos compartidos por las referencias entre secretos de la web y de la CLI. En «errors», cada clave lleva [motivo, secreto que falla, referencia].",
+  "cases": [
+    { "values": { "A": "hola", "B": "${{A}} y ${{ A }}", "C": "[${{B}}]" }, "resolved": { "A": "hola", "B": "hola y hola", "C": "[hola y hola]" }, "errors": {} },
+    { "values": { "A": "$${{A}} $$${{B}} ${A} $A ${{ secrets.A }} ${{}} ${{1A}}", "B": "b" }, "resolved": { "A": "${{A}} $${{B}} ${A} $A ${{ secrets.A }} ${{}} ${{1A}}", "B": "b" }, "errors": {} },
+    { "values": { "A": "${{NO}}", "B": "${{A}}", "C": "c" }, "resolved": { "C": "c" }, "errors": { "A": ["unknown", "A", "NO"], "B": ["unknown", "A", "NO"] } },
+    { "values": { "A": "${{A}}" }, "resolved": {}, "errors": { "A": ["cycle", "A", "A"] } },
+    { "values": { "A": "${{B}}", "B": "${{A}}" }, "resolved": {}, "errors": { "A": ["cycle", "B", "A"], "B": ["cycle", "A", "B"] } },
+    { "values": { "U": "ana", "P": "a$&$1ñ", "URL": "postgres://${{U}}:${{P}}@db" }, "resolved": { "U": "ana", "P": "a$&$1ñ", "URL": "postgres://ana:a$&$1ñ@db" }, "errors": {} },
+    { "values": { "A": "${${{B}}", "B": "{{C}}", "C": "x" }, "resolved": { "A": "${{{C}}", "B": "{{C}}", "C": "x" }, "errors": {} }
+  ]
+}

@@ -21,11 +21,12 @@ type secretBatch struct {
 		Version    int32     `json:"version"` // la nueva: actual + 1
 		Ciphertext []byte    `json:"ciphertext"`
 	} `json:"update"`
-	Delete []uuid.UUID `json:"delete"`
+	Delete  []uuid.UUID `json:"delete"`
+	Restore []uuid.UUID `json:"restore"` // de la papelera
 }
 
 func (b *secretBatch) validate() error {
-	n := len(b.Create) + len(b.Update) + len(b.Delete)
+	n := len(b.Create) + len(b.Update) + len(b.Delete) + len(b.Restore)
 	if n == 0 || n > 1000 {
 		return domain.Invalid("Una operación admite entre 1 y 1000 secretos.")
 	}
@@ -48,20 +49,30 @@ func (b *secretBatch) validate() error {
 	return nil
 }
 
-// applyBatch ejecuta altas, cambios y bajas de forma atómica.
-func (s *Server) applyBatch(r *http.Request, q *db.Queries, org, project, env uuid.UUID, b *secretBatch) error {
+// applyBatch ejecuta altas, cambios, bajas y restauraciones de forma atómica.
+// Si el cambio viene de una propuesta aprobada, su autoría es de quien la hizo.
+func (s *Server) applyBatch(r *http.Request, q *db.Queries, org, project, env uuid.UUID, b *secretBatch, from *db.ChangeRequest) error {
 	ctx, actor := r.Context(), s.actor(r)
 	e, err := lockEnv(r, q, org, project, env, b.Confirm)
 	if err != nil {
 		return err
 	}
+	author := actor
+	if from != nil {
+		author = domain.Actor{Type: "user", ID: from.ProposedBy, Name: from.ProposedName}
+	} else if e.RequireApproval {
+		return domain.ErrApproval
+	}
 	if e.KeyVersion != b.KeyVersion {
 		return domain.ErrStale // se rotó la clave: hay que volver a cifrar
 	}
 	version := func(id uuid.UUID, v int32, ct []byte) error {
-		return q.InsertSecretVersion(ctx, db.InsertSecretVersionParams{OrgID: org, SecretID: id, Version: v, KeyVersion: b.KeyVersion, Ciphertext: ct, AuthorType: actor.Type, AuthorID: actor.ID, AuthorName: actor.Name})
+		return q.InsertSecretVersion(ctx, db.InsertSecretVersionParams{OrgID: org, SecretID: id, Version: v, KeyVersion: b.KeyVersion, Ciphertext: ct, AuthorType: author.Type, AuthorID: author.ID, AuthorName: author.Name})
 	}
 	record := func(action string, id uuid.UUID, meta map[string]any) error {
+		if from != nil {
+			meta["change"], meta["proposed_by"] = from.ID, from.ProposedName
+		}
 		return domain.Record(ctx, q, org, actor, domain.Event{Action: action, ResourceType: "secret", ResourceID: id.String(), ProjectID: &project, EnvironmentID: &env, Metadata: meta})
 	}
 	for _, c := range b.Create {
@@ -85,7 +96,16 @@ func (s *Server) applyBatch(r *http.Request, q *db.Queries, org, project, env uu
 		}
 	}
 	for _, id := range b.Delete {
-		n, err := q.DeleteSecret(ctx, db.DeleteSecretParams{OrgID: org, EnvironmentID: env, ID: id})
+		n, err := q.TrashSecret(ctx, db.TrashSecretParams{DeletedByName: author.Name, OrgID: org, EnvironmentID: env, ID: id})
+		if err != nil {
+			return err
+		}
+		if n != 1 {
+			return domain.ErrStale
+		}
+	}
+	for _, id := range b.Restore {
+		n, err := q.RestoreSecret(ctx, db.RestoreSecretParams{OrgID: org, EnvironmentID: env, ID: id})
 		if err != nil {
 			return err
 		}
@@ -107,7 +127,12 @@ func (s *Server) applyBatch(r *http.Request, q *db.Queries, org, project, env uu
 		}
 	}
 	for _, id := range b.Delete {
-		if err := record(domain.ActSecretDeleted, id, nil); err != nil {
+		if err := record(domain.ActSecretDeleted, id, map[string]any{}); err != nil {
+			return err
+		}
+	}
+	for _, id := range b.Restore {
+		if err := record(domain.ActSecretRestored, id, map[string]any{}); err != nil {
 			return err
 		}
 	}
@@ -167,7 +192,7 @@ func (s *Server) batchSecrets(_ http.ResponseWriter, r *http.Request) (any, erro
 		if err := a.RequireWrite(r.Context(), q, env); err != nil {
 			return err
 		}
-		return s.applyBatch(r, q, o.org.ID, a.ProjectID, env, in)
+		return s.applyBatch(r, q, o.org.ID, a.ProjectID, env, in, nil)
 	})
 }
 
@@ -223,11 +248,23 @@ func (s *Server) rotationMaterial(_ http.ResponseWriter, r *http.Request) (any, 
 		for _, v := range rows {
 			versions = append(versions, map[string]any{"id": v.SecretID, "version": v.Version, "key_version": v.KeyVersion, "ciphertext": v.Ciphertext, "current": v.Version == v.CurrentVersion})
 		}
+		alive, err := q.ListRotatableTokens(r.Context(), db.ListRotatableTokensParams{OrgID: o.org.ID, EnvironmentID: env})
+		if err != nil {
+			return err
+		}
+		tokens := []map[string]any{}
+		for _, t := range alive {
+			x := map[string]any{"id": t.ID, "public_id": t.PublicID, "name": t.Name, "enc_public_key": t.EncPublicKey, "key_signature": t.KeySignature, "signer": nil}
+			if t.CreatedBy != nil {
+				x["signer"] = map[string]any{"id": t.CreatedBy, "username": t.Username, "enc_public_key": t.CreatorEncKey, "sign_public_key": t.CreatorSignKey}
+			}
+			tokens = append(tokens, x)
+		}
 		wj, err := wrapJSON(r, q, w)
 		if err != nil {
 			return err
 		}
-		out = map[string]any{"key_version": e.KeyVersion, "wrap": wj, "versions": versions, "holders": holders}
+		out = map[string]any{"key_version": e.KeyVersion, "wrap": wj, "versions": versions, "holders": holders, "tokens": tokens}
 		return domain.Record(r.Context(), q, o.org.ID, s.actor(r), domain.Event{Action: domain.ActSecretRead, ResourceType: "environment", ResourceID: env.String(), ProjectID: &a.ProjectID, EnvironmentID: &env, Metadata: map[string]any{"rotation": true, "count": len(rows)}})
 	})
 	return out, err

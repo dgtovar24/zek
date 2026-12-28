@@ -14,5 +14,10 @@ Cada archivo recoge una decisión: qué se eligió, por qué y qué cuesta. Si u
 | [0008](0008-cli-independiente.md) | La CLI es otro módulo y repite la criptografía |
 | [0009](0009-publicacion-firmada.md) | Versiones firmadas sin claves propias |
 | [0010](0010-diferencias-con-las-especificaciones.md) | Dónde se aparta el código de los documentos de partida |
+| [0011](0011-tokens-que-sobreviven.md) | Los Service Tokens sobreviven a la rotación |
+| [0012](0012-valores-personales.md) | Los valores personales, en un bloque por persona |
+| [0013](0013-aprobaciones.md) | Aprobar cambios es una regla del servidor |
+| [0014](0014-papelera.md) | Borrar es apartar 30 días |
+| [0015](0015-referencias.md) | Las referencias se resuelven en el cliente |
 
 Para añadir una, copia la estructura de cualquiera: contexto, decisión y consecuencias.

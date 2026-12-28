@@ -7,18 +7,21 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/dgtovar24/zek/cli/internal/client"
 	"github.com/dgtovar24/zek/cli/internal/dotenv"
 	"github.com/dgtovar24/zek/cli/internal/keyring"
+	"github.com/dgtovar24/zek/cli/internal/refs"
 	"github.com/dgtovar24/zek/cli/internal/vault"
 )
 
@@ -62,19 +65,32 @@ func (a *app) secretsCmd() *cobra.Command {
 				return err
 			}
 			defer e.Close()
-			if len(e.Secrets) == 0 {
+			if err := e.LoadPersonal(cmd.Context()); err != nil {
+				return err
+			}
+			if len(e.Secrets)+len(e.Personal) == 0 {
 				fmt.Fprintf(os.Stderr, "«%s» no tiene secretos.\n", e.Slug)
 				return nil
 			}
 			w := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
-			fmt.Fprintln(w, "NOMBRE\tVERSIÓN\tACTUALIZADO\tAUTOR") //nolint:errcheck // se comprueba en Flush
+			fmt.Fprintln(w, "NOMBRE\tVERSIÓN\tACTUALIZADO\tAUTOR\tRENOVAR\tPERSONAL") //nolint:errcheck // se comprueba en Flush
 			for _, s := range e.Secrets {
-				fmt.Fprintf(w, "%s\t%d\t%s\t%s\n", client.Clean(s.Key), s.Version, s.UpdatedAt.Local().Format("02/01/2006 15:04"), s.Author) //nolint:errcheck // ídem
+				mine := ""
+				if _, ok := e.Personal[s.Key]; ok {
+					mine = "sí"
+				}
+				fmt.Fprintf(w, "%s\t%d\t%s\t%s\t%s\t%s\n", client.Clean(s.Key), s.Version, s.UpdatedAt.Local().Format("02/01/2006 15:04"), s.Author, renewText(s, time.Now()), mine) //nolint:errcheck // ídem
+			}
+			for _, k := range slices.Sorted(maps.Keys(e.Personal)) {
+				if e.Find(k) == nil {
+					fmt.Fprintf(w, "%s\t-\t-\t-\t\tsolo tuyo\n", client.Clean(k)) //nolint:errcheck // ídem
+				}
 			}
 			return w.Flush()
 		},
 	}
 
+	var getRaw, getPersonal bool
 	get := &cobra.Command{
 		Use:     "get NOMBRE",
 		Short:   "Escribe el valor de un secreto en la salida estándar",
@@ -86,49 +102,95 @@ func (a *app) secretsCmd() *cobra.Command {
 				return err
 			}
 			defer e.Close()
-			s := e.Find(args[0])
-			if s == nil {
+			if getPersonal {
+				if err := e.LoadPersonal(cmd.Context()); err != nil {
+					return err
+				}
+			}
+			raw := e.Raw()
+			value, ok := raw[args[0]]
+			if !ok {
 				return fmt.Errorf("«%s» no existe en %s", args[0], e.Slug)
+			}
+			if !getRaw {
+				if value, err = refs.New(raw).Get(args[0]); err != nil {
+					return err
+				}
 			}
 			// El salto final es solo para leerlo mejor: un archivo debe ser exacto.
 			end := ""
 			if isTerminal(os.Stdout) {
 				end = "\n"
 			}
-			_, err = fmt.Print(s.Value + end)
+			_, err = fmt.Print(value + end)
 			return err
 		},
 	}
 
-	var setConfirm string
+	get.Flags().BoolVar(&getRaw, "raw", false, "no resuelve las referencias a otros secretos")
+	get.Flags().BoolVar(&getPersonal, "personal", false, "usa tu valor personal si lo tienes")
+
+	setOpts := saveOptions{yes: true}
+	var setPersonal bool
+	var renewAt string
 	set := &cobra.Command{
 		Use:   "set NOMBRE",
 		Short: "Crea o cambia un secreto",
 		Long: `Pide el valor sin mostrarlo, o lo lee de la entrada estándar si está
-redirigida (sin el salto de línea final). Nunca lo acepta como argumento.`,
-		Example: "  zek secrets set API_KEY\n  zek secrets set TLS_CERT --env prod < cert.pem",
+redirigida (sin el salto de línea final). Nunca lo acepta como argumento.
+
+Con --personal el valor es solo para ti: sustituye al del equipo cuando usas
+«zek run», sin que nadie más lo vea. Un valor puede usar otros secretos del
+mismo entorno con ${{NOMBRE}}.`,
+		Example: "  zek secrets set API_KEY\n  zek secrets set TLS_CERT --env prod < cert.pem\n  zek secrets set DATABASE_URL --personal",
 		Args:    oneName,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if !dotenv.ValidName(args[0]) {
 				return fmt.Errorf("«%s» no sirve como nombre: usa letras, números y guiones bajos", args[0])
 			}
-			return a.change(cmd.Context(), env, setConfirm, true, func(*vault.Env) ([]vault.Change, error) {
+			var renew *string
+			if cmd.Flags().Changed("renew-at") {
+				if _, err := time.Parse(time.DateOnly, renewAt); err != nil && renewAt != "" {
+					return errors.New("--renew-at lleva una fecha como 2027-03-31, o nada (\"\") para quitarla")
+				}
+				renew = &renewAt
+			}
+			read := func() (string, error) {
 				value, err := a.value(args[0])
 				if err == nil && value == "" {
 					err = errors.New("no se ha recibido ningún valor")
 				}
-				return []vault.Change{{Key: args[0], Value: value}}, err
+				return value, err
+			}
+			if setPersonal {
+				if renew != nil {
+					return errors.New("--renew-at es para los secretos del equipo, no para los personales")
+				}
+				return a.changePersonal(cmd.Context(), env, func(mine map[string]string) error {
+					value, err := read()
+					mine[args[0]] = value
+					return err
+				})
+			}
+			return a.change(cmd.Context(), env, setOpts, func(e *vault.Env) ([]vault.Change, error) {
+				value, err := read()
+				if s := e.Find(args[0]); s != nil && renew == nil && due([]vault.Secret{*s}, time.Now()) > 0 {
+					fmt.Fprintf(os.Stderr, "Sigue marcado para renovar el %s. Cambia la fecha con --renew-at.\n", s.RenewAt)
+				}
+				return []vault.Change{{Key: args[0], Value: value, RenewAt: renew}}, err
 			})
 		},
 	}
-	set.Flags().StringVar(&setConfirm, "confirm", "", "`nombre` del entorno protegido, para no preguntar")
+	setOpts.flags(set)
+	set.Flags().BoolVar(&setPersonal, "personal", false, "guarda un valor solo para ti")
+	set.Flags().StringVar(&renewAt, "renew-at", "", "`fecha` en la que habrá que renovarlo (AAAA-MM-DD)")
 
-	var delConfirm string
-	var yes bool
+	var delOpts saveOptions
+	var delPersonal bool
 	del := &cobra.Command{
 		Use:     "delete NOMBRE...",
 		Aliases: []string{"rm"},
-		Short:   "Borra secretos y todo su historial",
+		Short:   "Envía secretos a la papelera, donde duran 30 días",
 		Args: func(_ *cobra.Command, args []string) error {
 			if len(args) == 0 {
 				return errors.New("indica qué secretos borrar")
@@ -137,7 +199,20 @@ redirigida (sin el salto de línea final). Nunca lo acepta como argumento.`,
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			slices.Sort(args)
-			return a.change(cmd.Context(), env, delConfirm, yes, func(*vault.Env) ([]vault.Change, error) {
+			if delPersonal {
+				return a.changePersonal(cmd.Context(), env, func(mine map[string]string) error {
+					for _, k := range args {
+						if _, ok := mine[k]; !ok {
+							return fmt.Errorf("no tienes un valor personal para «%s»", k)
+						}
+					}
+					for _, k := range args {
+						delete(mine, k)
+					}
+					return nil
+				})
+			}
+			return a.change(cmd.Context(), env, delOpts, func(*vault.Env) ([]vault.Change, error) {
 				var out []vault.Change
 				for _, k := range slices.Compact(args) {
 					out = append(out, vault.Change{Key: k, Delete: true})
@@ -146,11 +221,117 @@ redirigida (sin el salto de línea final). Nunca lo acepta como argumento.`,
 			})
 		},
 	}
-	del.Flags().BoolVarP(&yes, "yes", "y", false, "no pide confirmación")
-	del.Flags().StringVar(&delConfirm, "confirm", "", "`nombre` del entorno protegido, para no preguntar")
+	delOpts.flags(del)
+	del.Flags().BoolVarP(&delOpts.yes, "yes", "y", false, "no pide confirmación")
+	del.Flags().BoolVar(&delPersonal, "personal", false, "borra solo tus valores personales")
 
-	cmd.AddCommand(list, get, set, del)
+	trash := &cobra.Command{
+		Use:   "trash",
+		Short: "Lista los secretos borrados que aún se pueden restaurar",
+		Args:  atMost(0),
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			e, err := a.open(cmd.Context(), env)
+			if err != nil {
+				return err
+			}
+			defer e.Close()
+			in, err := e.Trash(cmd.Context())
+			if err != nil {
+				return err
+			}
+			if len(in) == 0 {
+				fmt.Fprintf(os.Stderr, "La papelera de «%s» está vacía.\n", e.Slug)
+				return nil
+			}
+			w := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
+			fmt.Fprintln(w, "NOMBRE\tBORRADO\tPOR\tDESAPARECE") //nolint:errcheck // se comprueba en Flush
+			for _, s := range in {
+				fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", client.Clean(s.Key), s.DeletedAt.Local().Format("02/01/2006 15:04"), s.DeletedBy, s.PurgeAt.Local().Format("02/01/2006")) //nolint:errcheck // ídem
+			}
+			return w.Flush()
+		},
+	}
+
+	restoreOpts := saveOptions{yes: true}
+	restore := &cobra.Command{
+		Use:   "restore NOMBRE...",
+		Short: "Recupera secretos de la papelera",
+		Args: func(_ *cobra.Command, args []string) error {
+			if len(args) == 0 {
+				return errors.New("indica qué secretos restaurar")
+			}
+			return nil
+		},
+		RunE: func(cmd *cobra.Command, args []string) error {
+			e, err := a.open(cmd.Context(), env)
+			if err != nil {
+				return err
+			}
+			defer e.Close()
+			in, err := e.Trash(cmd.Context())
+			if err != nil {
+				return err
+			}
+			slices.Sort(args)
+			p, err := e.PlanRestore(in, slices.Compact(args))
+			if err != nil {
+				return err
+			}
+			return a.save(cmd.Context(), e, p, restoreOpts)
+		},
+	}
+	restoreOpts.flags(restore)
+
+	cmd.AddCommand(list, get, set, del, trash, restore)
 	return cmd
+}
+
+// renewText resume la fecha de renovación para la lista.
+func renewText(s vault.Secret, now time.Time) string {
+	days, ok := renewal(s, now)
+	switch {
+	case !ok:
+		return ""
+	case days < 0:
+		return s.RenewAt + " (vencido)"
+	case days <= renewSoon:
+		return s.RenewAt + " (pronto)"
+	}
+	return s.RenewAt
+}
+
+// changePersonal cambia los valores personales de quien usa la CLI.
+func (a *app) changePersonal(ctx context.Context, env string, fn func(map[string]string) error) error {
+	e, err := a.open(ctx, env)
+	if err != nil {
+		return err
+	}
+	defer e.Close()
+	if a.token != nil {
+		return vault.ErrOnlyPeople
+	}
+	if err := e.LoadPersonal(ctx); err != nil {
+		return err
+	}
+	if err := fn(e.Personal); err != nil {
+		return err
+	}
+	if err := e.SavePersonal(ctx); err != nil {
+		return err
+	}
+	fmt.Fprintf(os.Stderr, "%s · %s: guardado solo para ti. Ahora tienes %s.\n", e.Project, e.Slug, plural(len(e.Personal), "valor personal", "valores personales"))
+	return nil
+}
+
+// saveOptions son las confirmaciones que se pueden dar por adelantado.
+type saveOptions struct {
+	confirm, message string
+	yes              bool
+}
+
+func (o *saveOptions) flags(c *cobra.Command) {
+	c.Flags().StringVar(&o.confirm, "confirm", "", "`nombre` del entorno protegido, para no preguntar")
+	c.Flags().StringVarP(&o.message, "message", "m", "", "`motivo` del cambio, si otra persona tiene que aprobarlo")
 }
 
 // value lee el valor de un secreto: de la entrada estándar si está redirigida,
@@ -169,14 +350,14 @@ func (a *app) value(name string) (string, error) {
 
 // change abre el entorno, muestra qué va a cambiar, pide las confirmaciones que
 // falten y lo guarda todo en una operación.
-func (a *app) change(ctx context.Context, env, confirm string, yes bool, build func(*vault.Env) ([]vault.Change, error)) error {
+func (a *app) change(ctx context.Context, env string, o saveOptions, build func(*vault.Env) ([]vault.Change, error)) error {
 	e, err := a.open(ctx, env)
 	if err != nil {
 		return err
 	}
 	defer e.Close()
-	if !e.CanWrite {
-		return fmt.Errorf("solo tienes permiso de lectura en «%s»", e.Slug)
+	if err := writable(e); err != nil {
+		return err
 	}
 	changes, err := build(e)
 	if err != nil {
@@ -190,25 +371,50 @@ func (a *app) change(ctx context.Context, env, confirm string, yes bool, build f
 		fmt.Fprintf(os.Stderr, "«%s» ya está al día.\n", e.Slug)
 		return nil
 	}
-	if !yes {
+	return a.save(ctx, e, p, o)
+}
+
+// writable avisa antes de pedir valores si no se va a poder guardar.
+func writable(e *vault.Env) error {
+	if !e.CanWrite {
+		return fmt.Errorf("solo tienes permiso de lectura en «%s»", e.Slug)
+	}
+	if e.Approval && !e.CanPropose() {
+		return fmt.Errorf("«%s» exige que otra persona apruebe los cambios, y un Service Token no puede proponerlos", e.Slug)
+	}
+	return nil
+}
+
+// save pide las confirmaciones que falten y guarda el plan, o lo envía como
+// propuesta si el entorno exige aprobación.
+func (a *app) save(ctx context.Context, e *vault.Env, p *vault.Plan, o saveOptions) (err error) {
+	if err := writable(e); err != nil {
+		return err
+	}
+	confirm := o.confirm
+	if !o.yes {
 		for _, g := range []struct {
 			sign string
 			keys []string
-		}{{"+", p.Create}, {"~", p.Update}, {"-", p.Delete}} {
+		}{{"+", p.Create}, {"~", p.Update}, {"-", p.Delete}, {"↺", p.Restore}} {
 			for _, k := range g.keys {
 				fmt.Fprintf(os.Stderr, "  %s %s\n", g.sign, client.Clean(k))
 			}
 		}
 	}
+	question := "¿Aplicar %s en %s · %s? [s/N] "
+	if e.Approval {
+		question = "¿Proponer %s en %s · %s? [s/N] "
+	}
 	switch {
-	case e.Protected && confirm == "":
+	case e.Protected && !e.Approval && confirm == "":
 		if confirm, err = a.tty.ask(fmt.Sprintf("«%s» está protegido. Escribe su nombre para confirmar: ", e.Slug)); errors.Is(err, errNoTerminal) {
 			return fmt.Errorf("«%s» está protegido: confirma con --confirm %[1]s", e.Slug)
 		} else if err != nil {
 			return err
 		}
-	case !e.Protected && !yes:
-		s, err := a.tty.ask(fmt.Sprintf("¿Aplicar %s en %s · %s? [s/N] ", plural(len(p.Create)+len(p.Update)+len(p.Delete), "cambio", "cambios"), e.Project, e.Slug))
+	case (!e.Protected || e.Approval) && !o.yes:
+		s, err := a.tty.ask(fmt.Sprintf(question, plural(p.Count(), "cambio", "cambios"), e.Project, e.Slug))
 		if errors.Is(err, errNoTerminal) {
 			return errors.New("sin terminal interactiva hay que confirmar con --yes")
 		} else if err != nil {
@@ -217,6 +423,13 @@ func (a *app) change(ctx context.Context, env, confirm string, yes bool, build f
 		if !slices.Contains([]string{"s", "si", "sí"}, strings.ToLower(s)) {
 			return errors.New("cancelado, no se ha cambiado nada")
 		}
+	}
+	if e.Approval {
+		if err := e.Propose(ctx, p, o.message); err != nil {
+			return err
+		}
+		fmt.Fprintf(os.Stderr, "%s · %s: propuesta enviada con %s. Se aplicará cuando la apruebe otra persona en la web.\n", e.Project, e.Slug, plural(p.Count(), "cambio", "cambios"))
+		return nil
 	}
 	if e.Protected && confirm != e.Slug {
 		return errors.New("el nombre no coincide, no se ha cambiado nada")
@@ -228,7 +441,7 @@ func (a *app) change(ctx context.Context, env, confirm string, yes bool, build f
 	for _, g := range []struct {
 		n         int
 		one, many string
-	}{{len(p.Create), "creado", "creados"}, {len(p.Update), "actualizado", "actualizados"}, {len(p.Delete), "borrado", "borrados"}} {
+	}{{len(p.Create), "creado", "creados"}, {len(p.Update), "actualizado", "actualizados"}, {len(p.Delete), "a la papelera", "a la papelera"}, {len(p.Restore), "restaurado", "restaurados"}} {
 		if g.n > 0 {
 			done = append(done, plural(g.n, g.one, g.many))
 		}
@@ -238,13 +451,17 @@ func (a *app) change(ctx context.Context, env, confirm string, yes bool, build f
 }
 
 func (a *app) pushCmd() *cobra.Command {
-	var env, confirm string
-	var keep, prune, yes bool
+	var env string
+	var keep, prune bool
+	var opts saveOptions
 	cmd := &cobra.Command{
 		Use:   "push [archivo]",
 		Short: "Sube un archivo .env a un entorno",
 		Long: `Cifra en este equipo las variables de un archivo .env (o de la entrada
-estándar con -) y las guarda de una vez. Antes enseña qué va a cambiar.`,
+estándar con -) y las guarda de una vez. Antes enseña qué va a cambiar.
+
+Un secreto hecho con referencias se deja como está si el archivo trae el mismo
+resultado.`,
 		Example: "  zek push .env.local --env dev",
 		Args:    atMost(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -256,14 +473,20 @@ estándar con -) y las guarda de una vez. Antes enseña qué va a cambiar.`,
 			if err != nil {
 				return err
 			}
-			return a.change(cmd.Context(), env, confirm, yes, func(e *vault.Env) ([]vault.Change, error) {
+			return a.change(cmd.Context(), env, opts, func(e *vault.Env) ([]vault.Change, error) {
 				var out []vault.Change
+				now := refs.New(e.Raw())
 				in := map[string]bool{}
 				for _, x := range entries {
 					in[x.Key] = true
-					if !keep || e.Find(x.Key) == nil {
-						out = append(out, vault.Change{Key: x.Key, Value: x.Value})
+					if e.Find(x.Key) != nil {
+						// Lo que viene de «zek pull» trae las referencias resueltas:
+						// no se cambia una referencia por su propio resultado.
+						if v, err := now.Get(x.Key); keep || err == nil && v == x.Value {
+							continue
+						}
 					}
+					out = append(out, vault.Change{Key: x.Key, Value: x.Value})
 				}
 				if prune {
 					for _, s := range e.Secrets {
@@ -281,8 +504,8 @@ estándar con -) y las guarda de una vez. Antes enseña qué va a cambiar.`,
 	f.StringVarP(&env, "env", "e", "", "`entorno` (por defecto, el de .zek.json)")
 	f.BoolVar(&keep, "keep-existing", false, "solo añade las que faltan, sin cambiar las que ya existen")
 	f.BoolVar(&prune, "prune", false, "borra del entorno las que no están en el archivo")
-	f.BoolVarP(&yes, "yes", "y", false, "no pide confirmación")
-	f.StringVar(&confirm, "confirm", "", "`nombre` del entorno protegido, para no preguntar")
+	f.BoolVarP(&opts.yes, "yes", "y", false, "no pide confirmación")
+	opts.flags(cmd)
 	return cmd
 }
 
@@ -315,7 +538,7 @@ func readEnv(file string) ([]dotenv.Entry, error) {
 
 func (a *app) pullCmd() *cobra.Command {
 	var env, format, output string
-	var force bool
+	var force, raw, personal bool
 	cmd := &cobra.Command{
 		Use:   "pull",
 		Short: "Descarga un entorno como .env o JSON",
@@ -336,7 +559,18 @@ Para ejecutar programas es mejor «zek run», que no deja copias en disco.`,
 				return err
 			}
 			defer e.Close()
-			b, err := render(e.Secrets, format)
+			if personal {
+				if err := e.LoadPersonal(cmd.Context()); err != nil {
+					return err
+				}
+			}
+			values := e.Raw()
+			if !raw {
+				if values, err = e.Values(); err != nil {
+					return err
+				}
+			}
+			b, err := render(values, format)
 			if err != nil {
 				return err
 			}
@@ -351,7 +585,7 @@ Para ejecutar programas es mejor «zek run», que no deja copias en disco.`,
 			if err := keyring.WriteFile(output, b); err != nil {
 				return err
 			}
-			fmt.Fprintf(os.Stderr, "%s en claro en %s. Bórralo cuando no lo necesites.\n", plural(len(e.Secrets), "secreto", "secretos"), output)
+			fmt.Fprintf(os.Stderr, "%s en claro en %s. Bórralo cuando no lo necesites.\n", plural(len(values), "secreto", "secretos"), output)
 			if tracked(output) {
 				fmt.Fprintln(os.Stderr, "Atención: git no ignora ese archivo. Añádelo a .gitignore para no publicarlo.")
 			}
@@ -363,24 +597,22 @@ Para ejecutar programas es mejor «zek run», que no deja copias en disco.`,
 	f.StringVar(&format, "format", "env", "`formato`: env o json")
 	f.StringVarP(&output, "output", "o", "", "`archivo` de destino (por defecto, la salida estándar)")
 	f.BoolVar(&force, "force", false, "reemplaza el archivo si existe")
+	f.BoolVar(&raw, "raw", false, "no resuelve las referencias a otros secretos")
+	f.BoolVar(&personal, "personal", false, "incluye tus valores personales")
 	return cmd
 }
 
-func render(secrets []vault.Secret, format string) ([]byte, error) {
+func render(values map[string]string, format string) ([]byte, error) {
 	if format == "json" {
-		m := map[string]string{}
-		for _, s := range secrets {
-			m[s.Key] = s.Value
-		}
-		b, err := json.MarshalIndent(m, "", "  ")
+		b, err := json.MarshalIndent(values, "", "  ")
 		return append(b, '\n'), err
 	}
-	entries := make([]dotenv.Entry, len(secrets))
-	for i, s := range secrets {
-		if !dotenv.ValidName(s.Key) {
-			return nil, fmt.Errorf("«%s» no puede escribirse en un .env. Prueba con --format json", client.Clean(s.Key))
+	entries := make([]dotenv.Entry, 0, len(values))
+	for _, k := range slices.Sorted(maps.Keys(values)) {
+		if !dotenv.ValidName(k) {
+			return nil, fmt.Errorf("«%s» no puede escribirse en un .env. Prueba con --format json", client.Clean(k))
 		}
-		entries[i] = dotenv.Entry{Key: s.Key, Value: s.Value}
+		entries = append(entries, dotenv.Entry{Key: k, Value: values[k]})
 	}
 	return []byte(dotenv.Format(entries)), nil
 }
