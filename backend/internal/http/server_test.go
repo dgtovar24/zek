@@ -215,6 +215,12 @@ func (p *person) wrap(project, env uuid.UUID, version int32, to *person) obj {
 		"signature": p.sig(domain.WrapAAD(uuid.MustParse(p.org), project, env, to.id, version), to.enc, eph, ct)}
 }
 
+func (p *person) token(project, env uuid.UUID, name, public string, hash []byte) obj {
+	key := rnd(32)
+	return obj{"public_id": public, "environment_id": env, "name": name, "can_write": false, "auth_hash": hash, "wrapped_key": rnd(60), "key_version": 1, "expires_in_days": 30,
+		"enc_public_key": key, "key_signature": p.sig(domain.TokenKeyMessage(uuid.MustParse(p.org), project, env, key, public))}
+}
+
 func (p *person) project(slugs ...string) (uuid.UUID, []uuid.UUID) {
 	p.h.t.Helper()
 	id := v7()
@@ -438,6 +444,171 @@ func TestSecretsAndRoles(t *testing.T) {
 	ana.fails(409, "last_admin", "PATCH", fmt.Sprintf("/orgs/{org}/projects/%s/members/%s", project, ana.id), obj{"role": "viewer"})
 }
 
+func (p *person) personal(project, env uuid.UUID, version int32) obj {
+	eph, ct := rnd(32), rnd(60)
+	return obj{"version": version, "ephemeral_key": eph, "ciphertext": ct, "signature": p.sig(personalAAD(uuid.MustParse(p.org), project, env, p.id, version), eph, ct)}
+}
+
+func (p *person) approveKey(project, env uuid.UUID, version int32, to *person) {
+	p.h.t.Helper()
+	w := p.wrap(project, env, version, to)
+	w["key_version"] = version
+	p.ok("POST", fmt.Sprintf("/orgs/{org}/projects/%s/wraps", project), obj{"wraps": []obj{w}})
+}
+
+func TestTrash(t *testing.T) {
+	h := newHarness(t)
+	ana := h.bootstrap()
+	project, envs := ana.project("dev")
+	bob := h.join(ana, "bob", obj{"project_id": project, "project_role": "developer", "env_access": []obj{{"environment_id": envs[0], "can_write": true}}})
+	ana.approveKey(project, envs[0], 1, bob)
+	base := fmt.Sprintf("/orgs/{org}/projects/%s/environments/%s", project, envs[0])
+	secrets, a, b := base+"/secrets", v7(), v7()
+	count := func(path string) int {
+		out := ana.ok("GET", base+path, nil)
+		if l, ok := out["secrets"].([]any); ok {
+			return len(l)
+		}
+		return len(out["list"].([]any))
+	}
+	ana.ok("POST", secrets, obj{"key_version": 1, "create": []obj{{"id": a, "ciphertext": rnd(80)}, {"id": b, "ciphertext": rnd(80)}}})
+	bob.ok("POST", secrets, obj{"key_version": 1, "delete": []uuid.UUID{a, b}})
+	if count("/secrets") != 0 || count("/trash") != 2 {
+		t.Fatal("lo borrado debe ir a la papelera")
+	}
+	ana.fails(409, "stale", "POST", secrets, obj{"key_version": 1, "update": []obj{{"id": a, "version": 2, "ciphertext": rnd(80)}}})
+	ana.fails(409, "stale", "POST", secrets, obj{"key_version": 1, "delete": []uuid.UUID{a}})
+	ana.fails(404, "not_found", "GET", secrets+"/"+a.String()+"/versions", nil)
+	// Rotar sin volver a cifrar la papelera la dejaría ilegible.
+	rot := obj{"environment_id": envs[0], "key_version": 2, "wraps": []obj{ana.wrap(project, envs[0], 2, ana), ana.wrap(project, envs[0], 2, bob)}, "secrets": []obj{}}
+	ana.fails(409, "stale", "POST", base+"/rotation", rot)
+	bob.ok("POST", secrets, obj{"key_version": 1, "restore": []uuid.UUID{a}})
+	ana.fails(409, "stale", "POST", secrets, obj{"key_version": 1, "restore": []uuid.UUID{a}})
+	if count("/secrets") != 1 || count("/trash") != 1 {
+		t.Fatal("restaurar")
+	}
+	bob.fails(403, "forbidden", "POST", base+"/trash/purge", obj{"ids": []uuid.UUID{b}})
+	ana.fails(409, "stale", "POST", base+"/trash/purge", obj{"ids": []uuid.UUID{a}}) // solo lo que está en la papelera
+	ana.ok("POST", base+"/trash/purge", obj{"ids": []uuid.UUID{b}})
+
+	ana.ok("POST", secrets, obj{"key_version": 1, "delete": []uuid.UUID{a}})
+	must(t, h.s.PurgeExpiredTrash(t.Context()))
+	if count("/trash") != 1 {
+		t.Fatal("se borró antes de tiempo")
+	}
+	_, err := h.admin.Exec(t.Context(), "UPDATE secrets SET deleted_at = now() - interval '31 days' WHERE id=$1", a)
+	must(t, err)
+	must(t, h.s.PurgeExpiredTrash(t.Context()))
+	var left int
+	must(t, h.admin.QueryRow(t.Context(), "SELECT count(*) FROM secret_versions").Scan(&left))
+	if left != 0 {
+		t.Fatalf("quedan %d versiones", left)
+	}
+	if e := ana.ok("GET", "/orgs/{org}/audit?limit=100", nil)["events"].([]any); !strings.Contains(fmt.Sprint(e), "SECRET_PURGED") || !strings.Contains(fmt.Sprint(e), "expired") {
+		t.Fatal("falta la limpieza en la auditoría")
+	}
+}
+
+func TestPersonalValues(t *testing.T) {
+	h := newHarness(t)
+	ana := h.bootstrap()
+	project, envs := ana.project("dev", "prod")
+	bob := h.join(ana, "bob", obj{"project_id": project, "project_role": "viewer", "env_access": []obj{{"environment_id": envs[0], "can_write": false}}})
+	path := func(e uuid.UUID) string {
+		return fmt.Sprintf("/orgs/{org}/projects/%s/environments/%s/personal", project, e)
+	}
+	bob.fails(403, "key_pending", "GET", path(envs[0]), nil)
+	ana.approveKey(project, envs[0], 1, bob)
+	if bob.ok("GET", path(envs[0]), nil)["version"] != 0.0 {
+		t.Fatal("aún no tiene")
+	}
+	bob.ok("PUT", path(envs[0]), bob.personal(project, envs[0], 1)) // basta con poder leer
+	bob.fails(409, "stale", "PUT", path(envs[0]), bob.personal(project, envs[0], 1))
+	bob.fails(409, "stale", "PUT", path(envs[0]), bob.personal(project, envs[0], 3))
+	bob.ok("PUT", path(envs[0]), bob.personal(project, envs[0], 2))
+	bob.fails(404, "not_found", "PUT", path(envs[1]), bob.personal(project, envs[1], 1))
+	bob.fails(400, "invalid", "PUT", path(envs[0]), bob.personal(project, envs[1], 3)) // firmado para otro entorno
+	if ana.ok("GET", path(envs[0]), nil)["version"] != 0.0 {
+		t.Fatal("ana ve los valores de bob")
+	}
+}
+
+func TestChangeRequests(t *testing.T) {
+	h := newHarness(t)
+	ana := h.bootstrap()
+	project, envs := ana.project("prod")
+	prod := envs[0]
+	grant := func(write bool) obj {
+		return obj{"project_id": project, "project_role": "developer", "env_access": []obj{{"environment_id": prod, "can_write": write}}}
+	}
+	base := fmt.Sprintf("/orgs/{org}/projects/%s/environments/%s", project, prod)
+	setting := obj{"name": "prod", "slug": "prod", "protected": true, "require_approval": true, "confirm": "prod"}
+	ana.fails(409, "needs_two", "PATCH", base, setting)
+	bob, cat := h.join(ana, "bob", grant(true)), h.join(ana, "cat", grant(false))
+	ana.approveKey(project, prod, 1, cat)
+	ana.fails(409, "needs_two", "PATCH", base, setting) // cat solo lee
+	ana.approveKey(project, prod, 1, bob)
+	ana.ok("PATCH", base, setting)
+
+	id := v7()
+	create := obj{"key_version": 1, "create": []obj{{"id": id, "ciphertext": rnd(80)}}}
+	confirmed := obj{"key_version": 1, "confirm": "prod", "create": create["create"]}
+	ana.fails(409, "approval_required", "POST", base+"/secrets", confirmed) // ni quien administra
+	propose := func(p *person, batch obj) string {
+		c := v7()
+		p.ok("POST", base+"/changes", obj{"id": c, "note": rnd(60), "batch": batch})
+		return base + "/changes/" + c.String()
+	}
+	ok := obj{"confirm": "prod"}
+	cat.fails(403, "forbidden", "POST", base+"/changes", obj{"id": v7(), "batch": create})
+	one := propose(bob, create)
+	if p := ana.ok("GET", "/orgs/{org}/projects", nil)["list"].([]any)[0].(obj); p["changes"] != 1.0 {
+		t.Fatalf("%v", p)
+	}
+	if p := bob.ok("GET", "/orgs/{org}/projects", nil)["list"].([]any)[0].(obj); p["changes"] != 0.0 {
+		t.Fatal("la propia no espera por ti")
+	}
+	bob.fails(409, "self", "POST", one+"/approve", ok)
+	cat.fails(403, "forbidden", "POST", one+"/approve", ok)
+	cat.fails(403, "forbidden", "POST", one+"/close", obj{})
+	ana.fails(428, "confirm_required", "POST", one+"/approve", obj{"confirm": ""})
+	ana.ok("POST", one+"/approve", ok)
+	ana.fails(404, "not_found", "POST", one+"/approve", ok)
+	s := ana.ok("GET", base+"/secrets", nil)["secrets"].([]any)
+	if len(s) != 1 || s[0].(obj)["author"] != bob.name {
+		t.Fatalf("la autoría es de quien propone: %v", s)
+	}
+	// Dos propuestas sobre la misma versión: la segunda ya no vale.
+	edit := func() obj {
+		return obj{"key_version": 1, "update": []obj{{"id": id, "version": 2, "ciphertext": rnd(80)}}}
+	}
+	first, second := propose(bob, edit()), propose(ana, edit())
+	bob.ok("POST", second+"/approve", ok)
+	ana.fails(409, "stale", "POST", first+"/approve", ok)
+	bob.ok("POST", first+"/close", obj{})
+	ana.ok("POST", propose(bob, obj{"key_version": 1, "delete": []uuid.UUID{id}})+"/close", obj{})
+	// Rotar descarta lo cifrado con la clave anterior.
+	propose(bob, edit())
+	ana.ok("POST", base+"/rotation", obj{"environment_id": prod, "key_version": 2, "wraps": []obj{ana.wrap(project, prod, 2, ana), ana.wrap(project, prod, 2, bob), ana.wrap(project, prod, 2, cat)},
+		"secrets": []obj{{"id": id, "version": 1, "ciphertext": rnd(80)}, {"id": id, "version": 2, "ciphertext": rnd(80)}}})
+	if n := len(ana.ok("GET", base+"/changes", nil)["list"].([]any)); n != 0 {
+		t.Fatalf("quedan %d propuestas", n)
+	}
+	// Un token con escritura tampoco se salta la revisión.
+	secret := auth.RandomToken()
+	hash := sha256.Sum256([]byte(secret))
+	public := strings.ReplaceAll(uuid.NewString(), "-", "")
+	tok := ana.token(project, prod, "CI", public, hash[:])
+	tok["can_write"], tok["key_version"] = true, 2
+	ana.ok("POST", fmt.Sprintf("/orgs/{org}/projects/%s/tokens", project), tok)
+	ci := h.person("ci")
+	ci.bearer = tokenPrefix + public + "." + secret
+	ci.fails(409, "approval_required", "POST", "/token/secrets", obj{"key_version": 2, "confirm": "prod", "delete": []uuid.UUID{id}})
+	setting["require_approval"] = false
+	ana.ok("PATCH", base, setting)
+	ana.ok("POST", base+"/secrets", obj{"key_version": 2, "confirm": "prod", "delete": []uuid.UUID{id}})
+}
+
 func TestRevokeRotates(t *testing.T) {
 	h := newHarness(t)
 	ana := h.bootstrap()
@@ -458,8 +629,11 @@ func TestRevokeRotates(t *testing.T) {
 	tokenSecret := auth.RandomToken()
 	hash := sha256.Sum256([]byte(tokenSecret))
 	public := strings.ReplaceAll(uuid.NewString(), "-", "")
-	newToken := obj{"public_id": public, "environment_id": dev, "name": "CI", "can_write": false, "auth_hash": hash[:], "wrapped_key": rnd(60), "key_version": 1, "expires_in_days": 30}
-	ana.ok("POST", base+"/tokens", newToken)
+	newToken := ana.token(project, dev, "CI", public, hash[:])
+	kept := ana.ok("POST", base+"/tokens", newToken)["id"].(string)
+	badKey := ana.token(project, dev, "CI", strings.ReplaceAll(uuid.NewString(), "-", ""), hash[:])
+	badKey["enc_public_key"] = rnd(32)
+	ana.fails(400, "invalid", "POST", base+"/tokens", badKey) // nadie responde de esa clave
 	ci := h.person("ci")
 	ci.bearer = tokenPrefix + public + "." + tokenSecret
 	ci.ok("GET", "/token/environment", nil)
@@ -476,17 +650,33 @@ func TestRevokeRotates(t *testing.T) {
 		}
 		return obj{"environment_id": dev, "key_version": 2, "wraps": wraps, "secrets": []obj{{"id": id, "version": 1, "ciphertext": rnd(80)}, {"id": id, "version": 2, "ciphertext": rnd(80)}}}
 	}
+	// Eve tiene su propio token: caerá con ella.
+	ana.ok("PATCH", base+"/members/"+eve.id.String(), obj{"role": "admin"})
+	evePublic := strings.ReplaceAll(uuid.NewString(), "-", "")
+	eve.ok("POST", base+"/tokens", eve.token(project, dev, "de eve", evePublic, hash[:]))
+	hers := h.person("hers")
+	hers.bearer = tokenPrefix + evePublic + "." + tokenSecret
+	hers.ok("GET", "/token/environment", nil)
+	if m := ana.ok("GET", fmt.Sprintf("%s/environments/%s/rotation", base, dev), nil); len(m["tokens"].([]any)) != 2 {
+		t.Fatalf("%v", m["tokens"])
+	}
 	revoke := base + "/members/" + eve.id.String() + "/revoke"
 	ana.fails(409, "stale", "POST", revoke, obj{"rotations": []obj{rotation(ana, bob, eve)}}) // no puede incluir a la revocada
 	ana.fails(409, "stale", "POST", revoke, obj{"rotations": []obj{rotation(ana)}})           // ni olvidar a quien sigue
 	partial := rotation(ana, bob)
 	partial["secrets"] = partial["secrets"].([]obj)[:1]
-	ana.fails(409, "stale", "POST", revoke, obj{"rotations": []obj{partial}}) // ni dejar una versión sin re-cifrar
-	eve.ok("GET", secrets, nil)                                               // nada de lo anterior se aplicó
-	ana.ok("POST", revoke, obj{"rotations": []obj{rotation(ana, bob)}})
+	ana.fails(409, "stale", "POST", revoke, obj{"rotations": []obj{partial}})            // ni dejar una versión sin re-cifrar
+	eve.ok("GET", secrets, nil)                                                          // nada de lo anterior se aplicó
+	ana.fails(409, "stale", "POST", revoke, obj{"rotations": []obj{rotation(ana, bob)}}) // ni dejar un token atrás sin decirlo
+	full := rotation(ana, bob)
+	full["tokens"] = []obj{{"id": kept, "ephemeral_key": rnd(32), "ciphertext": rnd(60)}}
+	ana.ok("POST", revoke, obj{"rotations": []obj{full}})
 	eve.fails(404, "not_found", "GET", secrets, nil)
 	bob.ok("GET", secrets, nil)
-	ci.fails(401, "unauthorized", "GET", "/token/environment", nil)
+	hers.fails(401, "unauthorized", "GET", "/token/environment", nil)
+	if e := ci.ok("GET", "/token/environment", nil); e["wrap_key_version"] != 1.0 || e["key_version"] != 2.0 || len(e["key_links"].([]any)) != 1 {
+		t.Fatalf("el token no sobrevive: %v", e)
+	}
 	bob.fails(409, "stale", "POST", secrets, obj{"key_version": 1, "create": []obj{{"id": v7(), "ciphertext": rnd(80)}}})
 	var old int
 	must(t, h.admin.QueryRow(t.Context(), "SELECT count(*) FROM secret_versions WHERE key_version<>2").Scan(&old))
@@ -507,6 +697,7 @@ func TestTenantIsolation(t *testing.T) {
 	h := newHarness(t)
 	ana := h.bootstrap()
 	project, envs := ana.project("dev")
+	ana.ok("PUT", fmt.Sprintf("/orgs/{org}/projects/%s/environments/%s/personal", project, envs[0]), ana.personal(project, envs[0], 1))
 	mal := h.join(ana, "mal", nil)
 	other := ana.ok("POST", "/orgs", obj{"name": "Otra"})["id"].(string)
 	mal.fails(404, "not_found", "GET", "/orgs/"+other+"/projects", nil)
@@ -530,7 +721,7 @@ func TestTenantIsolation(t *testing.T) {
 		must(t, tx.QueryRow(t.Context(), "SELECT count(*) FROM "+table).Scan(&n))
 		return n
 	}
-	for _, table := range []string{"projects", "environments", "environment_key_wraps", "project_members", "audit_logs"} {
+	for _, table := range []string{"projects", "environments", "environment_key_wraps", "project_members", "audit_logs", "personal_values"} {
 		if count(ana.org, table) == 0 {
 			t.Fatalf("%s: la prueba no tiene datos", table)
 		}
@@ -601,7 +792,7 @@ func TestRemovalLeavesNoWayBack(t *testing.T) {
 	secret := auth.RandomToken()
 	hash := sha256.Sum256([]byte(secret))
 	public := strings.ReplaceAll(uuid.NewString(), "-", "")
-	eve.ok("POST", base+"/tokens", obj{"public_id": public, "environment_id": envs[0], "name": "de eve", "can_write": false, "auth_hash": hash[:], "wrapped_key": rnd(60), "key_version": 1, "expires_in_days": 30})
+	eve.ok("POST", base+"/tokens", eve.token(project, envs[0], "de eve", public, hash[:]))
 	accomplice := h.person("accomplice")
 	link := eve.invite(accomplice.name, obj{"project_id": project, "project_role": "developer"})
 	ci := h.person("ci")

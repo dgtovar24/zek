@@ -102,6 +102,7 @@ func serve(ctx context.Context) error {
 			ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 60 * time.Second, WriteTimeout: 120 * time.Second, IdleTimeout: 120 * time.Second,
 			MaxHeaderBytes: 32 << 10,
 		}
+		go s.KeepTrashClean(ctx)
 		fail := make(chan error, 1)
 		go func() { fail <- srv.ListenAndServe() }()
 		logger().Info("zek escuchando", "addr", cfg.ListenAddr, "url", cfg.PublicURL.String())

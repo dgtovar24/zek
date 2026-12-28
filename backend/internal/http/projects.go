@@ -19,6 +19,7 @@ type newEnvironment struct {
 	Name      string               `json:"name"`
 	Slug      string               `json:"slug"`
 	Protected bool                 `json:"protected"`
+	Approval  bool                 `json:"require_approval"`
 	Wrap      domain.Wrap          `json:"wrap"`
 	Recovery  *domain.RecoveryWrap `json:"recovery_wrap"`
 }
@@ -26,6 +27,9 @@ type newEnvironment struct {
 func (e *newEnvironment) validate() error {
 	if err := newID(e.ID); err != nil {
 		return err
+	}
+	if e.Approval {
+		return errNeedsTwo // recién creado solo tiene la clave una persona
 	}
 	return validEnv(e.Name, e.Slug)
 }
@@ -55,6 +59,7 @@ func (s *Server) listProjects(_ http.ResponseWriter, r *http.Request) (any, erro
 			if role == domain.RoleAdmin {
 				e["pending_keys"], e["rotations"] = p.PendingKeys, p.Rotations
 			}
+			e["changes"] = p.Changes
 			out = append(out, e)
 		}
 		return err
@@ -118,7 +123,7 @@ func uniqueID(err error) error {
 }
 
 func insertEnvironment(r *http.Request, q *db.Queries, o *orgCtx, project uuid.UUID, e newEnvironment) error {
-	err := q.CreateEnvironment(r.Context(), db.CreateEnvironmentParams{ID: e.ID, OrgID: o.org.ID, ProjectID: project, Name: strings.TrimSpace(e.Name), Slug: e.Slug, Protected: e.Protected})
+	err := q.CreateEnvironment(r.Context(), db.CreateEnvironmentParams{ID: e.ID, OrgID: o.org.ID, ProjectID: project, Name: strings.TrimSpace(e.Name), Slug: e.Slug, Protected: e.Protected, RequireApproval: e.Approval})
 	if database.IsUnique(err) {
 		return domain.Conflict("slug_taken", "Ya hay un entorno con el identificador «"+e.Slug+"».")
 	} else if err != nil {
@@ -170,7 +175,7 @@ func (s *Server) getProject(_ http.ResponseWriter, r *http.Request) (any, error)
 			if a.Role != domain.RoleAdmin && !readable[e.ID] {
 				continue // ni siquiera se anuncia su existencia
 			}
-			list = append(list, map[string]any{"id": e.ID, "name": e.Name, "slug": e.Slug, "protected": e.Protected, "key_version": e.KeyVersion,
+			list = append(list, map[string]any{"id": e.ID, "name": e.Name, "slug": e.Slug, "protected": e.Protected, "require_approval": e.RequireApproval, "changes": e.Changes, "key_version": e.KeyVersion,
 				"rotation_required": e.RotationRequired, "secrets": e.Secrets, "has_key": hasKey[e.ID], "can_write": a.Role == domain.RoleAdmin || canWrite[e.ID]})
 		}
 		out = map[string]any{"id": p.ID, "name": p.Name, "description": p.Description, "created_at": p.CreatedAt, "updated_at": p.UpdatedAt,
@@ -265,6 +270,8 @@ func (s *Server) envTx(r *http.Request, fn func(q *db.Queries, o *orgCtx, a *dom
 	return s.projectTx(r, func(q *db.Queries, o *orgCtx, a *domain.Access) error { return fn(q, o, a, id) })
 }
 
+var errNeedsTwo = domain.Conflict("needs_two", "Para exigir aprobación hacen falta al menos dos personas que puedan escribir en el entorno y tengan su clave.")
+
 var errConfirm = &domain.Error{Status: http.StatusPreconditionRequired, Code: "confirm_required", Message: "Este entorno está protegido: escribe su identificador para confirmar."}
 
 // lockEnv comprueba el entorno y bloquea la rotación mientras dura el cambio.
@@ -284,6 +291,7 @@ func (s *Server) updateEnvironment(_ http.ResponseWriter, r *http.Request) (any,
 		Name      string `json:"name"`
 		Slug      string `json:"slug"`
 		Protected bool   `json:"protected"`
+		Approval  bool   `json:"require_approval"`
 		Confirm   string `json:"confirm"`
 	}](r)
 	if err != nil {
@@ -299,17 +307,25 @@ func (s *Server) updateEnvironment(_ http.ResponseWriter, r *http.Request) (any,
 		if _, err := q.LockEnvironment(r.Context(), db.LockEnvironmentParams{OrgID: o.org.ID, ProjectID: a.ProjectID, ID: id}); err != nil {
 			return err
 		}
-		if _, err := lockEnv(r, q, o.org.ID, a.ProjectID, id, in.Confirm); err != nil {
+		e, err := lockEnv(r, q, o.org.ID, a.ProjectID, id, in.Confirm)
+		if err != nil {
 			return err
 		}
-		err := q.UpdateEnvironment(r.Context(), db.UpdateEnvironmentParams{Name: strings.TrimSpace(in.Name), Slug: in.Slug, Protected: in.Protected, OrgID: o.org.ID, ID: id})
+		if in.Approval && !e.RequireApproval {
+			if n, err := q.CountWriters(r.Context(), db.CountWritersParams{OrgID: o.org.ID, EnvironmentID: id}); err != nil {
+				return err
+			} else if n < 2 {
+				return errNeedsTwo
+			}
+		}
+		err = q.UpdateEnvironment(r.Context(), db.UpdateEnvironmentParams{Name: strings.TrimSpace(in.Name), Slug: in.Slug, Protected: in.Protected, RequireApproval: in.Approval, OrgID: o.org.ID, ID: id})
 		if database.IsUnique(err) {
 			return domain.Conflict("slug_taken", "Ya hay un entorno con el identificador «"+in.Slug+"».")
 		} else if err != nil {
 			return err
 		}
 		return domain.Record(r.Context(), q, o.org.ID, s.actor(r), domain.Event{Action: domain.ActEnvUpdated, ResourceType: "environment", ResourceID: id.String(), ProjectID: &a.ProjectID, EnvironmentID: &id,
-			Metadata: map[string]any{"name": in.Name, "slug": in.Slug, "protected": in.Protected}})
+			Metadata: map[string]any{"name": in.Name, "slug": in.Slug, "protected": in.Protected, "require_approval": in.Approval}})
 	})
 }
 
@@ -451,8 +467,13 @@ func (s *Server) rotateTx(r *http.Request, q *db.Queries, o *orgCtx, a *domain.A
 	if err != nil {
 		return err
 	}
+	// Las propuestas abiertas iban cifradas con la clave anterior.
+	changes, err := q.DropChanges(r.Context(), db.DropChangesParams{OrgID: o.org.ID, EnvironmentID: rot.EnvironmentID})
+	if err != nil {
+		return err
+	}
 	return domain.Record(r.Context(), q, o.org.ID, s.actor(r), domain.Event{Action: domain.ActKeyRotated, ResourceType: "environment", ResourceID: rot.EnvironmentID.String(), ProjectID: &a.ProjectID, EnvironmentID: &rot.EnvironmentID,
-		Metadata: map[string]any{"key_version": rot.KeyVersion, "reencrypted": len(rot.Secrets), "revoked_tokens": tokens}})
+		Metadata: map[string]any{"key_version": rot.KeyVersion, "reencrypted": len(rot.Secrets), "revoked_tokens": tokens, "kept_tokens": len(rot.Tokens), "dropped_changes": changes}})
 }
 
 // heldKeys lista los entornos cuya clave conoce una persona.
