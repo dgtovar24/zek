@@ -79,7 +79,10 @@ func setup(t *testing.T) *world {
 		_ = json.NewDecoder(r.Body).Decode(w.proposal)
 		rw.WriteHeader(http.StatusNoContent)
 	})
-	srv := httptest.NewServer(mux)
+	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		rw.Header().Set("X-Zek-Api", "2")
+		mux.ServeHTTP(rw, r)
+	}))
 	t.Cleanup(srv.Close)
 	var err error
 	if w.api, err = client.New(srv.URL, "", "x", "test"); err != nil {
@@ -237,6 +240,7 @@ func TestOpenToken(t *testing.T) {
 	}
 	out := client.TokenEnvironment{OrgID: ref.Org, ProjectID: ref.Project, EnvironmentID: ref.Env, Slug: "dev", KeyVersion: 2, WrapVersion: 2, WrappedKey: tok.SealEnvKey(key, ref), Secrets: []client.Secret{{ID: id, Version: 1, Ciphertext: ct}}}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Zek-Api", "2")
 		if r.Header.Get("Authorization") != "Bearer zek_st_pub.secreto" {
 			t.Error("la clave del token no debe viajar:", r.Header.Get("Authorization"))
 		}

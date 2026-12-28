@@ -2,6 +2,7 @@
 # Prueba de extremo a extremo: levanta la imagen de producción (zek:local) con
 # una base de datos vacía, ejecuta Playwright y lo apaga todo.
 # Uso: deploy/e2e.sh [argumentos de playwright]
+# Con ZEK_E2E_FROM=IMAGEN empieza en esa versión y comprueba la actualización.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 work=$root/deploy/.e2e # contraseñas propias, aparte de las de producción
@@ -24,9 +25,9 @@ stop() {
 trap stop EXIT
 trap 'exit 130' INT TERM
 
-compose up --detach --no-build --quiet-pull --wait zek
+(export ZEK_IMAGE="${ZEK_E2E_FROM:-zek:local}"; compose up --detach --no-build --quiet-pull --wait zek)
 
 ZEK_E2E_TOKEN=$(compose logs --no-log-prefix zek | grep -oE '^  [A-Za-z0-9_-]{40,}$' | tail -1 | tr -d ' ')
-export ZEK_E2E_TOKEN ZEK_E2E_URL="http://localhost:$port" ZEK_E2E_CLI="${ZEK_E2E_CLI:-$root/bin/zek}"
+export ZEK_E2E_TOKEN ZEK_E2E_WORK="$work" ZEK_E2E_URL="http://localhost:$port" ZEK_E2E_CLI="${ZEK_E2E_CLI:-$root/bin/zek}"
 cd "$root/frontend"
 npx playwright test "$@"

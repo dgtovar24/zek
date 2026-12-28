@@ -42,6 +42,12 @@ jobs:
           go-version-file: cli/go.mod
           cache: false # nada de otras ejecuciones entra en lo que se publica
 
+      # La web enseña a instalar la CLI de su misma versión.
+      - name: Versión de la web
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          test "$(jq -r .version frontend/package.json)" = "${version%%-*}"
+
       - name: Cosign
         run: go install github.com/sigstore/cosign/v3/cmd/cosign@v3.1.7
 

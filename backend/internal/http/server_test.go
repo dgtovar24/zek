@@ -16,6 +16,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -300,7 +301,12 @@ func TestSessionsAndCSRF(t *testing.T) {
 
 	cli := *ana
 	cli.cookie = ""
-	_, out := cli.call("POST", "/auth/login", obj{"username": ana.name, "auth_secret": ana.secret}, func(r *http.Request) { r.Header.Set("X-Zek-Client", "cli") })
+	fromCLI := func(api string) func(*http.Request) {
+		return func(r *http.Request) { r.Header.Set("X-Zek-Client", "cli"); r.Header.Set(apiHeader, api) }
+	}
+	credentials := obj{"username": ana.name, "auth_secret": ana.secret}
+	cli.fails(400, "client_outdated", "POST", "/auth/login", credentials, fromCLI("")) // la 1.0.0
+	_, out := cli.call("POST", "/auth/login", credentials, fromCLI(strconv.Itoa(apiVersion)))
 	cli.bearer = out["token"].(string)
 	cli.loadMe()
 	if n := len(ana.ok("GET", "/me/sessions", nil)["list"].([]any)); n != 2 {

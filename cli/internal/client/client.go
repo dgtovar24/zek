@@ -16,10 +16,20 @@ import (
 	"net/url"
 	"os"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
 )
+
+// apiVersion es la de backend/internal/http/version.go. Suben a la vez.
+const apiVersion = 2
+
+const apiHeader = "X-Zek-Api"
+
+// ErrOldServer evita trabajar a medias con un servidor anterior, que por
+// ejemplo borraría para siempre lo que aquí se anuncia como papelera.
+var ErrOldServer = errors.New("el servidor de Zek es más antiguo que este programa. Hay que actualizar el servidor o usar la misma versión que él")
 
 // maxBody acota lo que se acepta del servidor.
 const maxBody = 512 << 20
@@ -113,6 +123,7 @@ func (c *Client) Do(ctx context.Context, method, path string, in, out any) error
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", c.agent)
 	req.Header.Set("X-Zek-Client", "cli")
+	req.Header.Set(apiHeader, strconv.Itoa(apiVersion))
 	res, err := c.http.Do(req)
 	if err != nil {
 		var u *url.Error
@@ -129,13 +140,19 @@ func (c *Client) Do(ctx context.Context, method, path string, in, out any) error
 	if len(raw) > maxBody {
 		return fmt.Errorf("la respuesta de %s es demasiado grande", c.base)
 	}
+	theirs, _ := strconv.Atoi(res.Header.Get(apiHeader))
 	if res.StatusCode < 200 || res.StatusCode > 299 {
 		e := &Error{Status: res.StatusCode}
 		if json.Unmarshal(raw, e) != nil || e.Message == "" {
 			e.Message = fmt.Sprintf("%s respondió con el estado %d. ¿Es un servidor de Zek?", c.base, res.StatusCode)
+		} else if theirs < apiVersion {
+			return ErrOldServer
 		}
 		e.Message = Clean(e.Message)
 		return e
+	}
+	if theirs < apiVersion {
+		return ErrOldServer
 	}
 	if out == nil {
 		return nil
