@@ -58,6 +58,9 @@ func New(cfg *config.Config, store *database.Store, c *cache.Cache, log *slog.Lo
 	return &Server{cfg, store, c, keys, wa, log}, nil
 }
 
+// errNotModified responde 304: el cliente ya tiene esa misma respuesta.
+var errNotModified = errors.New("sin cambios")
+
 // handler devuelve el cuerpo JSON de la respuesta, o nil para un 204.
 type handler func(w http.ResponseWriter, r *http.Request) (any, error)
 
@@ -65,6 +68,10 @@ func (s *Server) h(limit int64, fn handler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		body, err := fn(w, r)
+		if errors.Is(err, errNotModified) {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
 		if err != nil {
 			s.fail(w, r, err)
 			return

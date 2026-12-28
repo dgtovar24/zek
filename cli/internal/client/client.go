@@ -31,8 +31,7 @@ const apiHeader = "X-Zek-Api"
 // ejemplo borraría para siempre lo que aquí se anuncia como papelera.
 var ErrOldServer = errors.New("el servidor de Zek es más antiguo que este programa. Hay que actualizar el servidor o usar la misma versión que él")
 
-// maxBody acota lo que se acepta del servidor.
-const maxBody = 512 << 20
+const defaultMaxBody = 512 << 20
 
 // Error es una respuesta de error de la API.
 type Error struct {
@@ -49,10 +48,20 @@ func IsCode(err error, code string) bool {
 	return errors.As(err, &e) && e.Code == code
 }
 
+// ErrNotModified indica que la respuesta sería la misma que la de ETag.
+var ErrNotModified = errors.New("no hay cambios")
+
 // Client es un cliente autenticado (o anónimo, si bearer está vacío).
 type Client struct {
 	base, bearer, agent string
 	http                *http.Client
+
+	// ETag identifica la última respuesta. Si se define antes de un GET y nada
+	// ha cambiado desde entonces, Do devuelve ErrNotModified. Quien lo use no
+	// debe compartir el cliente entre peticiones simultáneas.
+	ETag string
+	// MaxBody acota lo que se acepta del servidor.
+	MaxBody int64
 }
 
 // ParseServer valida la dirección del servidor y devuelve solo su origen.
@@ -70,22 +79,35 @@ func ParseServer(s string) (string, error) {
 	return u.Scheme + "://" + strings.ToLower(u.Host), nil
 }
 
-// New prepara un cliente. Si caCert no está vacío, solo se confía en esa
-// autoridad y no en las del sistema.
+// New prepara un cliente para la CLI. Si caCert no está vacío, solo se confía
+// en esa autoridad y no en las del sistema.
 func New(server, caCert, bearer, version string) (*Client, error) {
-	conf := &tls.Config{MinVersion: tls.VersionTLS12}
+	var pem []byte
 	if caCert != "" {
-		pem, err := os.ReadFile(caCert)
-		if err != nil {
+		var err error
+		if pem, err = os.ReadFile(caCert); err != nil {
 			return nil, err
 		}
+	}
+	c, err := NewAgent(server, pem, bearer, fmt.Sprintf("zek-cli/%s (%s/%s)", version, runtime.GOOS, runtime.GOARCH))
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", caCert, err)
+	}
+	return c, nil
+}
+
+// NewAgent es New con la autoridad en memoria (nil: las del sistema) y el
+// nombre con el que el programa aparecerá en la auditoría.
+func NewAgent(server string, caPEM []byte, bearer, agent string) (*Client, error) {
+	conf := &tls.Config{MinVersion: tls.VersionTLS12}
+	if caPEM != nil {
 		conf.RootCAs = x509.NewCertPool()
-		if !conf.RootCAs.AppendCertsFromPEM(pem) {
-			return nil, fmt.Errorf("%s no contiene certificados PEM", caCert)
+		if !conf.RootCAs.AppendCertsFromPEM(caPEM) {
+			return nil, errors.New("no contiene certificados PEM")
 		}
 	}
 	return &Client{
-		base: server, bearer: bearer, agent: fmt.Sprintf("zek-cli/%s (%s/%s)", version, runtime.GOOS, runtime.GOARCH),
+		base: server, bearer: bearer, agent: agent, MaxBody: defaultMaxBody,
 		http: &http.Client{
 			Timeout: 60 * time.Second,
 			Transport: &http.Transport{
@@ -98,6 +120,9 @@ func New(server, caCert, bearer, version string) (*Client, error) {
 		},
 	}, nil
 }
+
+// Close suelta las conexiones que hayan quedado abiertas.
+func (c *Client) Close() { c.http.CloseIdleConnections() }
 
 // Do envía in como JSON y decodifica la respuesta en out. Ambos son opcionales.
 func (c *Client) Do(ctx context.Context, method, path string, in, out any) error {
@@ -124,6 +149,10 @@ func (c *Client) Do(ctx context.Context, method, path string, in, out any) error
 	req.Header.Set("User-Agent", c.agent)
 	req.Header.Set("X-Zek-Client", "cli")
 	req.Header.Set(apiHeader, strconv.Itoa(apiVersion))
+	asked := method == http.MethodGet && c.ETag != ""
+	if asked {
+		req.Header.Set("If-None-Match", c.ETag)
+	}
 	res, err := c.http.Do(req)
 	if err != nil {
 		var u *url.Error
@@ -133,11 +162,14 @@ func (c *Client) Do(ctx context.Context, method, path string, in, out any) error
 		return fmt.Errorf("no se puede conectar con %s: %w", c.base, err)
 	}
 	defer res.Body.Close() //nolint:errcheck // solo lectura
-	raw, err := io.ReadAll(io.LimitReader(res.Body, maxBody+1))
+	if asked && res.StatusCode == http.StatusNotModified {
+		return ErrNotModified
+	}
+	raw, err := io.ReadAll(io.LimitReader(res.Body, c.MaxBody+1))
 	if err != nil {
 		return fmt.Errorf("la respuesta de %s se cortó: %w", c.base, err)
 	}
-	if len(raw) > maxBody {
+	if int64(len(raw)) > c.MaxBody {
 		return fmt.Errorf("la respuesta de %s es demasiado grande", c.base)
 	}
 	theirs, _ := strconv.Atoi(res.Header.Get(apiHeader))
@@ -154,6 +186,7 @@ func (c *Client) Do(ctx context.Context, method, path string, in, out any) error
 	if theirs < apiVersion {
 		return ErrOldServer
 	}
+	c.ETag = res.Header.Get("ETag")
 	if out == nil {
 		return nil
 	}

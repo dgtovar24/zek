@@ -699,6 +699,44 @@ func TestRevokeRotates(t *testing.T) {
 	}
 }
 
+// Preguntar por un entorno que no ha cambiado no cuenta como leerlo.
+func TestTokenNotModified(t *testing.T) {
+	h := newHarness(t)
+	ana := h.bootstrap()
+	project, envs := ana.project("dev")
+	base := fmt.Sprintf("/orgs/{org}/projects/%s", project)
+	secret, public := auth.RandomToken(), strings.ReplaceAll(uuid.NewString(), "-", "")
+	hash := sha256.Sum256([]byte(secret))
+	ana.ok("POST", base+"/tokens", ana.token(project, envs[0], "clúster", public, hash[:]))
+	etag := ""
+	ask := func(want, reads int) {
+		t.Helper()
+		r, _ := http.NewRequest(http.MethodGet, h.srv.URL+"/api/v1/token/environment", nil)
+		r.Header.Set("Authorization", "Bearer "+tokenPrefix+public+"."+secret)
+		r.Header.Set("X-Forwarded-For", ana.ip)
+		r.Header.Set("If-None-Match", etag)
+		res, err := http.DefaultClient.Do(r)
+		must(t, err)
+		body, _ := io.ReadAll(res.Body)
+		_ = res.Body.Close()
+		var n int
+		must(t, h.admin.QueryRow(t.Context(), "SELECT count(*) FROM audit_logs WHERE action='SECRET_READ'").Scan(&n))
+		if res.StatusCode != want || n != reads || (want == 304) != (len(body) == 0) {
+			t.Fatalf("estado %d, %d lecturas, %d bytes", res.StatusCode, n, len(body))
+		}
+		if want == 200 {
+			etag = res.Header.Get("ETag")
+		}
+	}
+	ask(200, 1)
+	ask(304, 1)
+	etag = "W/" + etag
+	ask(304, 1)
+	ana.ok("POST", fmt.Sprintf("%s/environments/%s/secrets", base, envs[0]), obj{"key_version": 1, "create": []obj{{"id": v7(), "ciphertext": rnd(80)}}})
+	ask(200, 2)
+	ask(304, 2)
+}
+
 func TestTenantIsolation(t *testing.T) {
 	h := newHarness(t)
 	ana := h.bootstrap()

@@ -79,6 +79,38 @@ func TestTLS(t *testing.T) {
 	}
 }
 
+func TestNotModified(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(apiHeader, "2")
+		if r.Header.Get("If-None-Match") == `"uno"` || r.URL.Path == "/api/v1/raro" {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		w.Header().Set("ETag", `"uno"`)
+		_, _ = io.WriteString(w, `{"ok":true}`)
+	}))
+	defer srv.Close()
+	c, err := New(srv.URL, "", "", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	// Un 304 que nadie ha pedido no es un éxito.
+	if err := c.Do(t.Context(), http.MethodGet, "/raro", nil, nil); err == nil || errors.Is(err, ErrNotModified) {
+		t.Fatal(err)
+	}
+	if err := c.Do(t.Context(), http.MethodGet, "/x", nil, nil); err != nil || c.ETag != `"uno"` {
+		t.Fatal(err, c.ETag)
+	}
+	if err := c.Do(t.Context(), http.MethodGet, "/x", nil, nil); !errors.Is(err, ErrNotModified) || c.ETag != `"uno"` {
+		t.Fatal(err, c.ETag)
+	}
+	c.ETag, c.MaxBody = "", 4
+	if err := c.Do(t.Context(), http.MethodGet, "/x", nil, nil); err == nil {
+		t.Fatal("aceptó una respuesta demasiado grande")
+	}
+}
+
 // Con un servidor de otra versión se para en la primera respuesta, sin fingir
 // que lo pedido se hizo.
 func TestOldServer(t *testing.T) {

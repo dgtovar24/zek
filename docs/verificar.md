@@ -16,6 +16,8 @@ cosign verify-blob SHA256SUMS \
 sha256sum --check --ignore-missing SHA256SUMS
 ```
 
+La app de escritorio (`zek_desktop_…`) se comprueba igual: su resumen está en el mismo `SHA256SUMS`.
+
 ## Imagen
 
 ```sh
@@ -26,9 +28,11 @@ cosign verify ghcr.io/dgtovar24/zek:1.0.0 \
 
 Para usarla en lugar de construirla, añade `ZEK_IMAGE=ghcr.io/dgtovar24/zek:1.0.0@sha256:…` a `deploy/.env`, con el resumen que muestra `cosign`, y arranca con `docker compose up -d --no-build`. Fijar el resumen impide que alguien cambie la imagen bajo la misma etiqueta.
 
+El operador de Kubernetes se comprueba igual, con `ghcr.io/dgtovar24/zek-operator:1.1.0`. El archivo `zek_kubernetes.yaml` de cada versión está en `SHA256SUMS` y fija esa imagen por su resumen.
+
 ## Componentes
 
-Cada versión incluye las listas de componentes en formato CycloneDX: `zek_image.cdx.json`, `zek_cli.cdx.json` y `zek_web.cdx.json`. La de la imagen va además firmada junto a ella:
+Cada versión incluye las listas de componentes en formato CycloneDX: `zek_image.cdx.json`, `zek_operator.cdx.json`, `zek_cli.cdx.json`, `zek_web.cdx.json` y `zek_desktop.cdx.json`. La de la imagen va además firmada junto a ella:
 
 ```sh
 cosign verify-attestation ghcr.io/dgtovar24/zek:1.0.0 --type cyclonedx \
@@ -38,7 +42,7 @@ cosign verify-attestation ghcr.io/dgtovar24/zek:1.0.0 --type cyclonedx \
 
 ## Repetir la compilación
 
-Los paquetes de la CLI son reproducibles: con el mismo commit, la misma versión de Go y GNU tar salen iguales byte a byte.
+Los paquetes de la CLI (no los de la app de escritorio) son reproducibles: con el mismo commit, la misma versión de Go y GNU tar salen iguales byte a byte.
 
 ```sh
 git checkout v1.0.0

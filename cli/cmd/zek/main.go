@@ -92,6 +92,7 @@ En CI/CD define ZEK_SERVER y ZEK_TOKEN (o ZEK_TOKEN_FILE) y usa zek run.`,
 	root.SetFlagErrorFunc(func(c *cobra.Command, err error) error {
 		return fmt.Errorf("opción no válida (%w). Consulta «%s --help»", err, c.CommandPath())
 	})
+	root.AddCommand(a.mcpCmd())
 	spanish(root)
 	return root
 }

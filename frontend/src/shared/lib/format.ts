@@ -24,6 +24,7 @@ export const plural = (n: number, one: string, many = `${one}s`): string => `${n
 export function device(ua: string): string {
   if (/^zek/i.test(ua)) return 'CLI de Zek';
   const browser = [
+    ['Zek-Desktop/', 'App de Zek'],
     ['Edg/', 'Edge'],
     ['OPR/', 'Opera'],
     ['Firefox/', 'Firefox'],

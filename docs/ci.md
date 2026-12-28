@@ -79,6 +79,10 @@ docker run --mount type=bind,src=./zek_token,dst=/run/secrets/zek_token,ro \
   -e ZEK_TOKEN_FILE=/run/secrets/zek_token mi-app
 ```
 
+## Kubernetes
+
+Tiene su propia guía: [operador de Kubernetes](kubernetes.md).
+
 ## Recomendaciones
 
 - **[Comprueba la firma](verificar.md)** de la CLI en los procesos importantes, y no uses `latest`: cambia sin avisar y dejaría de coincidir con tu servidor.

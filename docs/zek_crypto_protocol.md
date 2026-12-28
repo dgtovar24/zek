@@ -69,7 +69,7 @@ aad = ctx("zek-v1-secret", org, proyecto, entorno, secreto, version, key_version
 
 El identificador lo genera el cliente (UUIDv7) porque forma parte del AAD. Un bloque copiado a otro entorno, a otro secreto o a otra versión no se abre.
 
-El AAD no impide que el servidor devuelva una versión antigua **diciendo que es antigua**. Para eso, cada cliente recuerda la versión más alta que ha visto: la web mientras la pestaña está abierta, la CLI en disco.
+El AAD no impide que el servidor devuelva una versión antigua **diciendo que es antigua**. Para eso, cada cliente recuerda la versión más alta que ha visto: la web mientras la pestaña está abierta, la CLI en disco y el operador de Kubernetes mientras está en marcha.
 
 ### Referencias
 
